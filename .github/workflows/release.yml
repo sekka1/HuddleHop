@@ -1,0 +1,73 @@
+name: Release
+
+# Builds and tests the game, then attaches HuddleHop-Windows.zip to a GitHub
+# release. Runs when:
+#   - you publish a release on the GitHub website (creating its tag there is fine)
+#   - you push a version tag such as v1.0.0 (a release is created for it)
+#   - you start it by hand from the Actions tab: a dry run that builds and
+#     tests, and keeps the zip as a workflow artifact without releasing it
+on:
+  release:
+    types: [published]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A release made on the website can also fire the tag push. Runs for the same
+# tag wait for each other, and the upload replaces the file, so that's harmless.
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Build Windows zip
+    needs: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - name: Build
+        run: scripts/build.sh
+      - name: Check the zip
+        run: |
+          unzip -l build/HuddleHop-Windows.zip
+          for f in HuddleHop.exe SDL2.dll OpenAL32.dll love.dll lua51.dll mpg123.dll msvcp120.dll msvcr120.dll LOVE-license.txt README.txt; do
+            unzip -l build/HuddleHop-Windows.zip "HuddleHop/$f" > /dev/null || { echo "missing $f"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HuddleHop-Windows
+          path: build/HuddleHop-Windows.zip
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the release
+    needs: build
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HuddleHop-Windows
+      - name: Create the release if it doesn't exist yet
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Huddle Hop $TAG" --generate-notes
+          fi
+      - name: Upload HuddleHop-Windows.zip
+        run: gh release upload "$TAG" HuddleHop-Windows.zip --clobber

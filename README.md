@@ -13,16 +13,17 @@ that scroll on their own, so nobody gets left behind.
 
 ## Get the game (Windows)
 
-1. Download `HuddleHop-Windows.zip` from the
-   [Releases page](https://github.com/sekka1/HuddleHop/releases), or build it
+1. Download [HuddleHop-Windows.zip](https://github.com/sekka1/HuddleHop/releases/latest/download/HuddleHop-Windows.zip)
+   from the latest release (all versions are on the
+   [Releases page](https://github.com/sekka1/HuddleHop/releases)), or build it
    yourself (see [DEVELOPMENT.md](DEVELOPMENT.md)).
 2. Unzip it anywhere, open the `HuddleHop` folder and double-click
    `HuddleHop.exe`. There's nothing to install.
 3. If Windows SmartScreen warns you, click **More info**, then **Run anyway**.
    The game isn't code-signed, so Windows doesn't recognise it yet.
 
-On macOS or Linux, install [LÖVE 11.5](https://love2d.org) and open
-`HuddleHop.love`.
+On macOS or Linux, install [LÖVE 11.5](https://love2d.org) and run the game
+from source (see [DEVELOPMENT.md](DEVELOPMENT.md)).
 
 ## Controllers
 

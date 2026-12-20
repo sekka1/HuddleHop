@@ -18,6 +18,7 @@ when the game starts.
 | `scripts/build.sh` | Builds `HuddleHop.love` and the Windows zip |
 | `packaging/windows/README.txt` | The readme that ships inside the Windows zip |
 | `.github/workflows/tests.yml` | CI: runs both test suites on every push and pull request |
+| `.github/workflows/release.yml` | Release: tests, builds and attaches the Windows zip to a GitHub release |
 
 ## Run the game
 
@@ -110,8 +111,34 @@ This makes:
 The script downloads the official LÖVE 11.5 Windows runtime once into
 `build/cache/` and checks it against a pinned SHA-256. It needs `bash`, `zip`,
 `unzip`, `curl` and `sha256sum` (on Windows, use WSL or Git Bash).
-The `build/` folder is ignored by git; attach the Windows zip to a GitHub
-release to share it.
+The `build/` folder is ignored by git. To share a build, make a release
+(below) rather than committing the zip.
+
+## Releases
+
+`.github/workflows/release.yml` runs the unit and end-to-end tests, builds
+the Windows zip and attaches it to the release as `HuddleHop-Windows.zip`.
+If any test fails, nothing is attached. Start it either way:
+
+- **On the website:** Releases > *Draft a new release* > *Choose a tag*, type a
+  new tag such as `v1.0.0` > *Create new tag on publish* > *Publish release*.
+  The zip appears on the release a few minutes later. (A saved draft doesn't
+  start it; publishing does.)
+- **From the command line:** push a tag that starts with `v`. The workflow
+  creates the release, with notes generated from the commits, and attaches
+  the zip.
+
+  ```sh
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+
+To check a build without releasing anything, open the Actions tab, pick
+*Release*, and click *Run workflow*. That runs the tests and the build and
+keeps the zip as a downloadable artifact of the run.
+
+The README's download link always points at the newest release's
+`HuddleHop-Windows.zip`.
 
 ## Controller notes
 

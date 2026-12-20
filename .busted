@@ -1,0 +1,9 @@
+return {
+  _all = {
+    lpath = "src/?.lua",
+  },
+  default = {
+    ROOT = { "tests/unit" },
+    pattern = "_spec",
+  },
+}

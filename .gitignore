@@ -1,0 +1,3 @@
+build/
+tests/e2e/screenshots/
+*.love

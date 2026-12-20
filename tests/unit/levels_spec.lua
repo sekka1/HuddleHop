@@ -2,11 +2,11 @@
 -- well-formed map whose requirements the team can actually meet.
 local Levels = require("levels")
 
-local TILES = { ["."] = true, ["#"] = true, ["^"] = true }
+local TILES = { ["."] = true, ["#"] = true, ["~"] = true, ["^"] = true }
 local MAX_PLAYERS = 8
 
 local function cell(d, x, row) return d.g[row] and d.g[row][x] end
-local function solid(d, x, row) return cell(d, x, row) == "#" end
+local function solid(d, x, row) local c = cell(d, x, row); return c == "#" or c == "~" end
 local function inBounds(d, x, row) return x >= 1 and x <= d.W and row >= 1 and row <= d.H end
 
 local function checkMap(d, label)
@@ -30,8 +30,8 @@ local function checkMap(d, label)
 end
 
 describe("level list", function()
-  it("has 12 levels", function()
-    assert.are.equal(12, #Levels.list)
+  it("has 22 levels", function()
+    assert.are.equal(22, #Levels.list)
   end)
   it("has unique names that match what each level builds", function()
     local seen = {}
@@ -42,10 +42,27 @@ describe("level list", function()
       assert.are.equal(entry.name, entry.build(2).name, "level " .. i)
     end
   end)
-  it("marks levels 6, 9 and 11 as auto-scrolling", function()
+  it("marks levels 3, 7, 11, 14, 17 and 20 as auto-scrolling", function()
     local scrollers = {}
     for i, entry in ipairs(Levels.list) do if entry.scroll then scrollers[#scrollers + 1] = i end end
-    assert.are.same({ 6, 9, 11 }, scrollers)
+    assert.are.same({ 3, 7, 11, 14, 17, 20 }, scrollers)
+  end)
+  it("scrolls each scrolling level about 10% faster than the one before", function()
+    local prev, k = nil, 0
+    for _, entry in ipairs(Levels.list) do
+      if entry.scroll then
+        k = k + 1
+        local speed = entry.build(4).scroll
+        assert.are.equal(Levels.scrollSpeed(k), speed)
+        if prev then
+          local ratio = speed / prev
+          assert.is_true(ratio > 1.08 and ratio < 1.12, ("speed %d after %d is %.3fx"):format(speed, prev, ratio))
+        end
+        prev = speed
+      end
+    end
+    assert.are.equal(75, Levels.scrollSpeed(1))
+    assert.is_true(prev < 270, "scrolling must stay slower than a running player")
   end)
 end)
 
@@ -128,18 +145,70 @@ for li, entry in ipairs(Levels.list) do
 end
 
 describe("team scaling", function()
-  it("level 2's button and crate need half the team (at least 2)", function()
+  it("level 2's buttons and level 4's crate need half the team (at least 2)", function()
     for n = 2, MAX_PLAYERS do
-      local d = Levels.list[2].build(n)
       local want = math.max(2, math.ceil(n / 2))
-      assert.are.equal(want, d.plates[1].need)
-      assert.are.equal(want, d.crates[1].need)
+      assert.are.equal(want, Levels.list[2].build(n).plates[1].need)
+      assert.are.equal(want, Levels.list[4].build(n).crates[1].need)
     end
   end)
-  it("level 4's lift needs everyone", function()
-    for n = 2, MAX_PLAYERS do assert.are.equal(n, Levels.list[4].build(n).lifts[1].need) end
+  it("level 6's lift needs everyone", function()
+    for n = 2, MAX_PLAYERS do assert.are.equal(n, Levels.list[6].build(n).lifts[1].need) end
   end)
-  it("the final level's crate needs everyone", function()
-    for n = 2, MAX_PLAYERS do assert.are.equal(n, Levels.list[12].build(n).crates[1].need) end
+  it("later crates need the whole team", function()
+    for n = 2, MAX_PLAYERS do
+      for _, li in ipairs({ 15, 21, 22 }) do assert.are.equal(n, Levels.list[li].build(n).crates[1].need) end
+    end
+  end)
+end)
+
+-- Which game mechanics a level uses.
+local function mechanicsOf(entry)
+  local d = entry.build(4)
+  local m = {}
+  if #d.plates > 0 then m.button = true end
+  for _, p in ipairs(d.plates) do if not p.latch then m.hold = true end end
+  if #d.crates > 0 then m.crate = true end
+  if #d.lifts > 0 then m.lift = true end
+  if #d.springs > 0 then m.spring = true end
+  if #d.movers > 0 then m.mover = true end
+  if d.scroll then m.scroll = true end
+  for y = 1, d.H do
+    for x = 1, d.W do
+      if d.g[y][x] == "~" then m.ice = true end
+      if d.g[y][x] == "^" then m.spikes = true end
+    end
+  end
+  return m
+end
+
+describe("how-to tips", function()
+  it("each mechanic is taught once, on the first level that uses it", function()
+    local taughtAt = {}
+    for i, entry in ipairs(Levels.list) do
+      for _, t in ipairs(entry.teaches or {}) do
+        assert.is_nil(taughtAt[t], ("%s is taught twice (levels %s and %d)"):format(t, tostring(taughtAt[t]), i))
+        taughtAt[t] = i
+      end
+    end
+    local firstUse = {}
+    for i, entry in ipairs(Levels.list) do
+      for m in pairs(mechanicsOf(entry)) do firstUse[m] = firstUse[m] or i end
+    end
+    for m, i in pairs(firstUse) do
+      assert.are.equal(i, taughtAt[m], ("%s first shows up on level %d"):format(m, i))
+    end
+  end)
+  it("only teaching levels show a hint or signs", function()
+    for i, entry in ipairs(Levels.list) do
+      local d = entry.build(4)
+      if not entry.teaches then
+        assert.is_nil(d.hint, "level " .. i .. " has a hint")
+        assert.are.equal(0, #d.signs, "level " .. i .. " has signs")
+        assert.is_nil(d.scrollIntro, "level " .. i .. " repeats the scrolling intro")
+      else
+        assert.is_string(d.hint, "level " .. i .. " teaches but has no hint")
+      end
+    end
   end)
 end)

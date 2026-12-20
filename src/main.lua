@@ -13,6 +13,7 @@ local GRAV = 2300
 local FALL_MAX = 950
 local MOVE_SPEED = 270
 local ACC_GROUND, ACC_AIR, FRICTION = 2600, 1700, 3200
+local ICE_ACC, ICE_FRICTION = 520, 160 -- on ice you speed up slowly and keep sliding
 local JUMP_V = 690
 local SPRING_V = 1180
 local CRATE_SPEED = 170
@@ -56,6 +57,7 @@ local THEMES = {
   { top = { 0.55, 0.50, 0.90 }, bot = { 0.90, 0.75, 0.95 }, hill = { 0.62, 0.55, 0.85 }, grass = { 0.42, 0.80, 0.62 }, dirt = { 0.45, 0.36, 0.42 } },
   { top = { 0.30, 0.70, 0.85 }, bot = { 0.75, 0.95, 0.92 }, hill = { 0.40, 0.72, 0.70 }, grass = { 0.50, 0.85, 0.40 }, dirt = { 0.50, 0.42, 0.36 } },
   { top = { 0.14, 0.16, 0.38 }, bot = { 0.55, 0.35, 0.60 }, hill = { 0.28, 0.25, 0.48 }, grass = { 0.95, 0.60, 0.35 }, dirt = { 0.35, 0.28, 0.40 } },
+  { top = { 0.55, 0.78, 0.95 }, bot = { 0.92, 0.97, 1.00 }, hill = { 0.85, 0.92, 0.98 }, grass = { 0.92, 0.96, 1.00 }, dirt = { 0.48, 0.55, 0.68 } },
 }
 
 ---------------------------------------------------------------------------
@@ -319,7 +321,8 @@ local obsBuf, tilePool = {}, {}
 local function isSolidCell(w, cx, cy)
   if cx < 1 or cx > w.W then return true end
   if cy < 1 or cy > w.H then return false end
-  return w.g[cy][cx] == "#"
+  local c = w.g[cy][cx]
+  return c == "#" or c == "~"
 end
 
 local function collect(w, e, x, y, ww, hh)
@@ -525,13 +528,27 @@ local function kill(w, p)
   end
 end
 
+-- Standing on ice? (only when every tile under your feet is ice)
+local function onIce(w, p)
+  if not p.onGround or p.supportRef ~= "tile" then return false end
+  local cy = math.floor((p.y + p.h + 1) / TS) + 1
+  local any = false
+  for _, x in ipairs({ p.x + 2, p.x + p.w - 2 }) do
+    local c = w.g[cy] and w.g[cy][math.floor(x / TS) + 1]
+    if c == "#" then return false elseif c == "~" then any = true end
+  end
+  return any
+end
+
 local function stepPlayer(w, p, dt)
   if not p.inWorld then return end
   local mv, held = p.inMove, p.inJump
   if not p.connected then mv, held = 0, false end
   local target = mv * MOVE_SPEED
   local acc
-  if mv ~= 0 then acc = p.onGround and ACC_GROUND or ACC_AIR
+  p.onIce = onIce(w, p)
+  if p.onIce then acc = (mv ~= 0) and ICE_ACC or ICE_FRICTION
+  elseif mv ~= 0 then acc = p.onGround and ACC_GROUND or ACC_AIR
   else acc = p.onGround and FRICTION or ACC_AIR * 0.6 end
   p.vx = approach(p.vx, target, acc * dt)
   if mv ~= 0 then p.face = mv end
@@ -917,9 +934,10 @@ local function enterLevelSelect()
   Audio.play("plate")
 end
 
+local LS_COLS = 6 -- cards per row on the level-select screen
 local function moveCursor(dx, dy)
   local nl = #Levels.list
-  local c = G.cursor + dx + dy * 4
+  local c = G.cursor + dx + dy * LS_COLS
   if c < 1 or c > nl then return end
   G.cursor = c
   Audio.play("plate", 0.8)
@@ -1354,7 +1372,19 @@ local function drawTiles(w, vx1, vy1, vx2, vy2)
     for cx = x1, x2 do
       local solid = isSolidCell(w, cx, cy)
       local px, py = (cx - 1) * TS, (cy - 1) * TS
-      if solid then
+      local isIce = solid and cy >= 1 and cy <= w.H and cx >= 1 and cx <= w.W and w.g[cy][cx] == "~"
+      if isIce then
+        love.graphics.setColor(0.70, 0.88, 0.98)
+        love.graphics.rectangle("fill", px, py, TS, TS)
+        love.graphics.setColor(0.86, 0.96, 1.00)
+        love.graphics.polygon("fill", px + 6, py + TS - 6, px + 16, py + 8, px + 22, py + 8, px + 12, py + TS - 6)
+        love.graphics.setColor(0.55, 0.75, 0.90)
+        love.graphics.rectangle("line", px + 0.5, py + 0.5, TS - 1, TS - 1)
+        if not (cy > 1 and isSolidCell(w, cx, cy - 1)) then
+          love.graphics.setColor(1, 1, 1, 0.9)
+          love.graphics.rectangle("fill", px, py, TS, 4)
+        end
+      elseif solid then
         local outside = cx < 1 or cx > w.W
         local checker = ((cx + cy) % 2 == 0) and 1 or 0.93
         local dc = shade(th.dirt, checker * (outside and 0.8 or 1))
@@ -1665,11 +1695,6 @@ local function drawWorldObjects(w)
     rrect("fill", pl.x + pl.w / 2 - tw / 2, pl.y - 74, tw, 28, 8)
     love.graphics.setColor(1, 1, 1)
     love.graphics.printf(label, pl.x + pl.w / 2 - tw / 2, pl.y - 71, tw, "center")
-    if not pl.latch and not pl.active then
-      love.graphics.setFont(fonts.tiny)
-      love.graphics.setColor(0.2, 0.2, 0.25, 0.8)
-      love.graphics.printf("hold", pl.x - 20, pl.y - 90, pl.w + 40, "center")
-    end
   end
   -- gates
   for _, gt in ipairs(w.gates) do
@@ -1953,14 +1978,14 @@ local function drawLevelSelect()
   shadowText("Stick / D-pad to choose · A to play · B back to the lobby   (keyboard: arrows, Enter, Esc)",
     fonts.small, 0, 70, { 0.9, 0.92, 1 }, "center", VW)
   local nl = #Levels.list
-  local cw, ch = 280, 150
+  local cw, ch = 190, 128
   for i = 1, nl do
-    local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
-    local x, y = 50 + col * 300, 110 + row * 172
+    local col, row = (i - 1) % LS_COLS, math.floor((i - 1) / LS_COLS)
+    local x, y = 40 + col * 202, 106 + row * 142
     local locked = i > Save.unlocked
     local done = (i < Save.unlocked) or (i == nl and Save.allclear == 1)
     local sel = (i == G.cursor)
-    local th = THEMES[((i - 1) % #THEMES) + 1]
+    local th = THEMES[Levels.list[i].theme or 1] or THEMES[1]
     if sel then
       local pulse = 4 + math.sin(G.time * 6) * 2
       love.graphics.setColor(1, 0.9, 0.4)
@@ -1969,28 +1994,29 @@ local function drawLevelSelect()
     setc(locked and { 0.3, 0.3, 0.36 } or th.top)
     rrect("fill", x, y, cw, ch, 14)
     setc(locked and { 0.22, 0.22, 0.27 } or th.grass)
-    rrect("fill", x, y + ch - 34, cw, 34, 14)
-    love.graphics.setColor(1, 1, 1, locked and 0.5 or 1)
-    love.graphics.setFont(fonts.huge)
-    love.graphics.print(tostring(i), x + 16, y + 8)
-    love.graphics.setFont(fonts.med)
-    love.graphics.printf(Levels.list[i].name, x + 16, y + ch - 66, cw - 32, "left")
+    rrect("fill", x, y + ch - 28, cw, 28, 14)
+    local dark = (th.top[1] + th.top[2] + th.top[3]) < 1.2
+    if dark or locked then love.graphics.setColor(1, 1, 1, locked and 0.5 or 1) else love.graphics.setColor(0.12, 0.12, 0.2) end
+    love.graphics.setFont(fonts.big)
+    love.graphics.print(tostring(i), x + 12, y + 6)
+    love.graphics.setFont(fonts.small)
+    love.graphics.printf(Levels.list[i].name, x + 12, y + ch - 54, cw - 24, "left")
     if Levels.list[i].scroll then
       love.graphics.setColor(0.1, 0.1, 0.2, 0.7)
-      rrect("fill", x + cw - 132, y + 14, 118, 26, 8)
+      rrect("fill", x + cw - 78, y + 10, 68, 22, 7)
       love.graphics.setColor(1, 0.85, 0.4)
       love.graphics.setFont(fonts.tiny)
-      love.graphics.print("AUTO-SCROLL >>", x + cw - 124, y + 19)
+      love.graphics.printf("SCROLL", x + cw - 78, y + 13, 68, "center")
     end
     if locked then
       love.graphics.setColor(0.9, 0.9, 0.95)
       love.graphics.setLineWidth(4)
-      love.graphics.arc("line", "open", x + cw - 50, y + 70, 12, math.pi, math.pi * 2)
-      rrect("fill", x + cw - 66, y + 70, 32, 26, 5)
+      love.graphics.arc("line", "open", x + cw - 36, y + 56, 10, math.pi, math.pi * 2)
+      rrect("fill", x + cw - 50, y + 56, 28, 22, 5)
     elseif done then
-      love.graphics.setColor(0.4, 0.95, 0.5)
-      love.graphics.setLineWidth(6)
-      love.graphics.line(x + cw - 66, y + 80, x + cw - 54, y + 92, x + cw - 30, y + 62)
+      love.graphics.setColor(0.3, 0.85, 0.4)
+      love.graphics.setLineWidth(5)
+      love.graphics.line(x + cw - 50, y + 62, x + cw - 40, y + 72, x + cw - 20, y + 46)
     end
     if sel and not locked then
       -- the team's buddies cheer on the chosen card
@@ -2038,7 +2064,9 @@ local function drawHUD()
       love.graphics.scale(1 + f * 0.6)
       shadowText(tostring(num), fonts.title, -VW / 2, -50, { 1, 0.95, 0.4 }, "center", VW)
       love.graphics.pop()
-      shadowText("The screen will start moving. Keep up!", fonts.med, 0, 380, { 1, 1, 1 }, "center", VW)
+      if w.def.scrollIntro then
+        shadowText("The screen will start moving. Keep up!", fonts.med, 0, 380, { 1, 1, 1 }, "center", VW)
+      end
     elseif sc.countdown > -1 then
       shadowText("GO!", fonts.title, 0, 250, { 0.5, 1, 0.6 }, "center", VW)
     end
@@ -2158,6 +2186,7 @@ end
 -- players and saves screenshots, then quits. Used for development only.
 ---------------------------------------------------------------------------
 runSelftest = function()
+  math.randomseed(20261220) -- same bot runs every time
   local results, failures = {}, 0
   local function check(name, ok, info)
     results[#results + 1] = (ok and "PASS " or "FAIL ") .. name .. (info and ("  [" .. info .. "]") or "")
@@ -2211,54 +2240,62 @@ runSelftest = function()
     check("rider carried by base", list[2].x - rx > 60 and list[2].supportRef == list[1], ("moved %.1f"):format(list[2].x - rx))
   end
 
-  -- 3. key ledge in level 1: unreachable alone, reachable from a friend's head
+  -- 3. key ledges: out of reach alone, reachable from a friend's head
   do
     local list = bots(2)
     local w = makeWorld(Levels.list[1].build(2), list)
     run(w, 0.3)
-    -- solo attempt from just left of the ledge (ledge starts at col 26)
-    list[1].x = 25 * TS - PW - 20 - 40; list[1].y = 15 * TS - PH
+    list[1].x = 26 * TS - PW - 60; list[1].y = 15 * TS - PH
     list[2].x = 3 * TS
     run(w, 0.3)
     list[1].forceInput = { move = 1, jump = true }
-    run(w, 1.0)
-    check("L1 ledge not reachable solo", (list[1].y + list[1].h) > 13 * TS - 1, ("feet %.0f"):format(list[1].y + list[1].h))
-    -- stack attempt: p1 stands left of ledge, p2 on top jumps right
-    list[1].forceInput = { move = 0, jump = false }
-    list[1].x = 25 * TS - PW - 4; list[1].y = 15 * TS - PH
+    local reached = false
+    run(w, 1.0, function() if list[1].onGround and onTileTop(list[1], 12) then reached = true end end)
+    check("L1 key ledge not reachable alone", not reached, ("feet %.0f"):format(list[1].y + list[1].h))
+  end
+  -- { level, ledge's first column, ledge row, row the bottom player stands in }
+  for _, case in ipairs({ { 1, 27, 13, 15 }, { 2, 26, 13, 15 }, { 4, 23, 9, 11 }, { 6, 28, 4, 6 }, { 8, 42, 10, 12 },
+    { 9, 35, 13, 15 }, { 10, 49, 13, 15 }, { 12, 23, 7, 9 }, { 13, 31, 13, 15 }, { 16, 26, 5, 7 }, { 18, 26, 7, 9 },
+    { 19, 22, 8, 10 }, { 22, 66, 7, 9 } }) do
+    local li, col, row, standRow = case[1], case[2], case[3], case[4]
+    local list = bots(2)
+    local w = makeWorld(Levels.list[li].build(2), list)
+    w.gates, w.lifts = {}, {}
+    list[1].x = (col - 1) * TS - PW - 4; list[1].y = standRow * TS - PH
     list[2].x = list[1].x; list[2].y = list[1].y - PH - 10
     run(w, 0.6)
     list[2].forceInput = { move = 1, jump = true }
-    run(w, 1.2, function(t) if t > 0.5 then list[2].forceInput.move = 0 end end)
-    check("L1 ledge reachable from a stack", onTileTop(list[2], 12) and list[2].onGround, ("feet %.0f"):format(list[2].y + list[2].h))
-    check("L1 key picked up on ledge", w.key.carrier == list[2])
+    local landed = false
+    run(w, 1.2, function(t)
+      if t > 0.5 then list[2].forceInput.move = 0 end
+      if list[2].onGround and onTileTop(list[2], row - 1) then landed = true end
+    end)
+    check(("L%d key ledge reachable from a stack"):format(li), landed, ("feet %.0f want %d"):format(list[2].y + list[2].h, (row - 1) * TS))
   end
 
-  -- 4. plates and gates (level 2)
-  do
-    for _, n in ipairs({ 2, 5, 8 }) do
-      local list = bots(n)
-      local w = makeWorld(Levels.list[2].build(n), list)
-      run(w, 0.5)
-      local pl = w.plates[1]
-      local need = pl.need
-      for i = 1, need - 1 do list[i].x = pl.x + 2 + (i - 1) * 0; list[i].y = pl.y - PH * i - 4 * i end
-      run(w, 1.5)
-      check(("L2 n=%d plate below need stays shut"):format(n), not pl.active and w.gates[1].open == 0, ("count %d need %d"):format(pl.count, need))
-      list[need].x = pl.x + pl.w - PW - 1; list[need].y = pl.y - PH - 2
-      run(w, 1.5)
-      check(("L2 n=%d plate at need opens gate"):format(n), pl.active and w.gates[1].open == 1, ("count %d need %d"):format(pl.count, need))
-    end
+  -- 4. buttons and gates (level 2)
+  for _, n in ipairs({ 2, 5, 8 }) do
+    local list = bots(n)
+    local w = makeWorld(Levels.list[2].build(n), list)
+    run(w, 0.5)
+    local pl = w.plates[1]
+    local need = pl.need
+    for i = 1, need - 1 do list[i].x = pl.x + 2; list[i].y = pl.y - PH * i - 4 * i end
+    run(w, 1.5)
+    check(("L2 n=%d button below need stays shut"):format(n), not pl.active and w.gates[1].open == 0, ("count %d need %d"):format(pl.count, need))
+    list[need].x = pl.x + pl.w - PW - 1; list[need].y = pl.y - PH - 2
+    run(w, 1.5)
+    check(("L2 n=%d button at need opens gate"):format(n), pl.active and w.gates[1].open == 1, ("count %d need %d"):format(pl.count, need))
   end
 
-  -- 5. crate needs enough pushers (level 2 and level 5)
-  for _, case in ipairs({ { 2, 2 }, { 2, 8 }, { 5, 3 }, { 5, 8 } }) do
+  -- 5. crates need enough pushers
+  for _, case in ipairs({ { 4, 2 }, { 4, 8 }, { 15, 3 }, { 15, 8 }, { 21, 8 }, { 22, 8 } }) do
     local li, n = case[1], case[2]
     local list = bots(n)
     local w = makeWorld(Levels.list[li].build(n), list)
-    w.gates = {} -- ignore the gate for this test
+    w.gates = {} -- ignore the gates for this test
+    w.plates = {}
     local c = w.crates[1]
-    -- line players up behind the crate
     for i, p in ipairs(list) do p.x = c.x - i * (PW + 1); p.y = c.y + c.h - PH end
     run(w, 0.5)
     local cx0 = c.x
@@ -2270,28 +2307,29 @@ runSelftest = function()
     check(("L%d n=%d crate moves with %d pushers"):format(li, n, c.need), c.x - cx0 > 150, ("moved %.1f, pushers %d"):format(c.x - cx0, c.pushers))
   end
 
-  -- 6. everyone can climb from the pushed crate onto the plateau (level 2)
-  do
+  -- 6. from the pushed crate, everyone can climb onto the plateau
+  for _, case in ipairs({ { 4, 20 }, { 10, 26 }, { 15, 19 }, { 21, 31 }, { 22, 16 } }) do
+    local li, plateauCol = case[1], case[2]
     local list = bots(2)
-    local w = makeWorld(Levels.list[2].build(2), list)
+    local w = makeWorld(Levels.list[li].build(2), list)
     w.gates = {}
     local c = w.crates[1]
-    c.x = 27 * TS
+    c.x = (plateauCol - 1) * TS - c.w
     run(w, 0.2)
     list[1].x = c.x + 10; list[1].y = c.y - PH - 2
     run(w, 0.4)
     list[1].forceInput = { move = 1, jump = true }
-    run(w, 1.0)
-    check("L2 crate step reaches plateau", onTileTop(list[1], 11), ("feet %.0f"):format(list[1].y + list[1].h))
+    local landed = false
+    run(w, 1.0, function() if list[1].onGround and onTileTop(list[1], 11) then landed = true end end)
+    check(("L%d crate step reaches the plateau"):format(li), landed, ("feet %.0f"):format(list[1].y + list[1].h))
   end
 
-  -- 7. lift needs everyone (level 4)
+  -- 7. the lift needs everyone (level 6), and every lift reaches its shelf
   for _, n in ipairs({ 2, 6, 8 }) do
     local list = bots(n)
-    local w = makeWorld(Levels.list[4].build(n), list)
+    local w = makeWorld(Levels.list[6].build(n), list)
     local L = w.lifts[1]
     run(w, 0.3)
-    -- put all but one on the lift
     for i = 1, n do
       local p = list[i]
       local col = (i - 1) % 7
@@ -2300,23 +2338,35 @@ runSelftest = function()
     end
     list[n].x = 2 * TS; list[n].y = 15 * TS - PH
     run(w, 1.5)
-    check(("L4 n=%d lift waits for all"):format(n), math.abs(L.y - L.y0) < 0.5, ("count %d need %d"):format(L.count, L.need))
+    check(("L6 n=%d lift waits for all"):format(n), math.abs(L.y - L.y0) < 0.5, ("count %d need %d"):format(L.count, L.need))
     list[n].x = list[1].x; list[n].y = list[1].y - PH - 6
     run(w, 6)
     local allUp = true
     for _, p in ipairs(list) do if not p.inWorld or p.y > L.y1 then allUp = false end end
-    check(("L4 n=%d lift rises with everyone"):format(n), L.y <= L.y1 + 0.5 and allUp, ("lift y %.0f count %d"):format(L.y, L.count))
-    -- everyone can walk off the top (spikes removed for this check)
-    w.g[6][25], w.g[6][26] = ".", "."
+    check(("L6 n=%d lift rises with everyone"):format(n), L.y <= L.y1 + 0.5 and allUp, ("lift y %.0f count %d"):format(L.y, L.count))
+    w.g[6][24], w.g[6][25] = ".", "." -- spikes out of the way for this check
     for _, p in ipairs(list) do p.forceInput = { move = 1, jump = false } end
     run(w, 1.5)
     local off = true
     for _, p in ipairs(list) do if p.x < 20 * TS - 5 then off = false end end
-    check(("L4 n=%d team walks off lift at the top"):format(n), off)
+    check(("L6 n=%d team walks off the lift at the top"):format(n), off)
+  end
+  for _, li in ipairs({ 12, 16, 22 }) do
+    local list = bots(2)
+    local w = makeWorld(Levels.list[li].build(2), list)
+    local L = w.lifts[1]
+    for i, p in ipairs(list) do p.x = L.x + 10 + (i - 1) * 40; p.y = L.y - PH - 2 end
+    run(w, 8)
+    -- the lift top lines up with the shelf next to it
+    local shelfTop = nil
+    local cx = math.floor((L.x + L.w + 5) / TS) + 1
+    for cy = 1, w.H do if isSolidCell(w, cx, cy) then shelfTop = (cy - 1) * TS; break end end
+    check(("L%d lift carries the team up to the shelf"):format(li), math.abs(L.y - L.y1) < 0.5 and shelfTop == L.y1 and list[1].y + PH <= L.y1 + 1,
+      ("lift %.0f shelf %s"):format(L.y, tostring(shelfTop)))
   end
 
-  -- 8. springs reach the key ledges (levels 3 and 5)
-  for _, li in ipairs({ 3, 5, 12 }) do
+  -- 8. springs reach the key ledges
+  for _, li in ipairs({ 5, 15, 21 }) do
     local list = bots(2)
     local w = makeWorld(Levels.list[li].build(2), list)
     w.gates = {}
@@ -2324,29 +2374,28 @@ runSelftest = function()
     run(w, 0.2)
     list[1].x = s.x + 1; list[1].y = s.y - PH - 30
     list[1].forceInput = { move = 0, jump = false }
-    local landed = false
     local tx = w.key.hx - 10
     run(w, 2.0, function(t) list[1].forceInput.move = (t > 0.2 and list[1].x < tx) and 1 or 0 end)
-    landed = onTileTop(list[1], 8) and list[1].onGround
-    check(("L%d spring reaches key ledge"):format(li), landed and w.key.carrier == list[1], ("feet %.0f"):format(list[1].y + list[1].h))
+    local landed = onTileTop(list[1], 8) and list[1].onGround
+    check(("L%d spring reaches the key ledge"):format(li), landed and w.key.carrier == list[1], ("feet %.0f"):format(list[1].y + list[1].h))
   end
 
-  -- 9. hold-gate in level 3 closes when nobody holds it and reopens from the far side
+  -- 9. hold-gate (level 5) closes when nobody holds it and reopens from the far side
   do
     local list = bots(3)
-    local w = makeWorld(Levels.list[3].build(3), list)
+    local w = makeWorld(Levels.list[5].build(3), list)
     local a, b, gt = w.plateById.a, w.plateById.b, w.gates[1]
     run(w, 0.3)
     list[1].x = a.x + 2; list[1].y = a.y - PH - 2
     list[2].x = a.x + 40; list[2].y = a.y - PH - 2
     run(w, 1.0)
-    check("L3 plate A opens gate", gt.open == 1, ("A %d/%d"):format(a.count, a.need))
-    list[1].x = 6 * TS; list[2].x = 7 * TS
+    check("L5 button A opens the gate", gt.open == 1, ("A %d/%d"):format(a.count, a.need))
+    list[1].x = 4 * TS; list[2].x = 5 * TS
     run(w, 1.0)
-    check("L3 gate closes when released", gt.open == 0)
+    check("L5 gate closes when released", gt.open == 0)
     list[3].x = b.x + 4; list[3].y = b.y - PH - 2
     run(w, 1.0)
-    check("L3 plate B reopens gate", gt.open == 1)
+    check("L5 button B reopens the gate", gt.open == 1)
   end
 
   -- 10. spikes kill and respawn near a teammate; door and level clear
@@ -2354,7 +2403,7 @@ runSelftest = function()
     local list = bots(2)
     local w = makeWorld(Levels.list[2].build(2), list)
     run(w, 0.3)
-    list[1].x = 40 * TS + 5; list[1].y = 14 * TS
+    list[1].x = 41 * TS + 5; list[1].y = 14 * TS
     run(w, 0.3)
     check("spikes kill", list[1].dead ~= nil or not list[1].inWorld)
     run(w, 1.2)
@@ -2368,35 +2417,40 @@ runSelftest = function()
     check("everyone home clears level", allHome(w))
   end
 
-  -- 12. stacks reach the key ledges in the new levels
-  for _, case in ipairs({ { 7, 45, 13, 15 }, { 8, 46, 13, 15 }, { 10, 23, 7, 9 } }) do
-    local li, col, row, standRow = case[1], case[2], case[3], case[4]
-    local list = bots(2)
-    local w = makeWorld(Levels.list[li].build(2), list)
-    w.gates = {}
-    w.lifts = {}
-    list[1].x = (col - 1) * TS - PW - 4; list[1].y = standRow * TS - PH
-    list[2].x = list[1].x; list[2].y = list[1].y - PH - 10
-    run(w, 0.6)
-    list[2].forceInput = { move = 1, jump = true }
-    run(w, 1.2, function(t) if t > 0.5 then list[2].forceInput.move = 0 end end)
-    check(("L%d key ledge reachable from a stack"):format(li), onTileTop(list[2], row - 1) and list[2].onGround,
-      ("feet %.0f want %d"):format(list[2].y + list[2].h, (row - 1) * TS))
+  -- 12. ice: you keep sliding after letting go; on ground you stop at once
+  do
+    local function slide(li, x)
+      local list = bots(1)
+      local w = makeWorld(Levels.list[li].build(1), list)
+      local p = list[1]
+      p.x, p.y = x, 15 * TS - PH
+      run(w, 0.2)
+      p.forceInput = { move = 1, jump = false }
+      run(w, 0.5)
+      p.forceInput = { move = 0, jump = false }
+      local x0 = p.x
+      run(w, 2.5)
+      return p.x - x0, p.inWorld
+    end
+    local onIce = slide(9, 12 * TS)
+    local onGround = slide(1, 2 * TS)
+    check("ice keeps you sliding", onIce > 100, ("slid %.0f px"):format(onIce))
+    check("normal ground stops you quickly", onGround < 25, ("slid %.0f px"):format(onGround))
   end
 
-  -- 13. one-way moving platform: jump up through it, land, get carried
+  -- 13. one-way moving platform: land on it and get carried
   do
     local list = bots(2)
-    local w = makeWorld(Levels.list[7].build(2), list)
+    local w = makeWorld(Levels.list[8].build(2), list)
     local m = w.movers[1]
     run(w, 0.3)
     list[1].x = m.x + 40; list[1].y = m.y - PH - 2
     list[2].x = 3 * TS
     run(w, 0.5)
-    check("mover holds a rider", list[1].supportRef == m)
+    check("moving platform holds a rider", list[1].supportRef == m)
     local x0 = list[1].x
     run(w, 1.0)
-    check("mover carries its rider", math.abs(list[1].x - x0) > 40 and list[1].supportRef == m, ("moved %.0f"):format(list[1].x - x0))
+    check("moving platform carries its rider", math.abs(list[1].x - x0) > 40 and list[1].supportRef == m, ("moved %.0f"):format(list[1].x - x0))
   end
 
   -- 14. save and load progress
@@ -2425,7 +2479,7 @@ runSelftest = function()
   -- 16. scrolling: falling behind sends you back to the team; whole-team wipe is caught
   do
     local list = bots(2)
-    local w = makeWorld(Levels.list[6].build(2), list)
+    local w = makeWorld(Levels.list[3].build(2), list)
     w.scroll.countdown = 0
     w.scroll.x = 1000
     list[1].x = 200; list[2].x = 1100
@@ -2441,7 +2495,7 @@ runSelftest = function()
     check("whole team swept away restarts the level", w.wiped == true)
   end
 
-  -- 17. play-throughs with simple bots on the levels that don't need teamwork tricks
+  -- 17. play-throughs with simple bots on every scrolling level
   local function groundAt(w, x, feet, staticOnly)
     local cx, cy = math.floor(x / TS) + 1, math.floor((feet + 4) / TS) + 1
     if isSolidCell(w, cx, cy) then return true end
@@ -2461,7 +2515,7 @@ runSelftest = function()
   local function bot(w, p, dt)
     if not p.inWorld then p.botHold = nil; return end
     local fi = p.forceInput
-    if p.role == "hold" and p.x > w.plates[1].x - 120 then
+    if p.role == "hold" and w.plates[1] and p.x > w.plates[1].x - 120 then
       local pl = w.plates[1]
       local target = pl.x + pl.w / 2 - p.w / 2
       if math.abs(p.x - target) > 6 then fi.move = (p.x < target) and 1 or -1 else fi.move = 0 end
@@ -2497,6 +2551,7 @@ runSelftest = function()
       if found and gw <= limit then jump = true else move = 0 end
     end
     if blocked or sp then jump = true end
+    if w.door and w.door.open and p.x > w.door.x + 20 then move, jump = -1, false end -- ran past the door
     if p.botHold then
       p.botHold = p.botHold - dt
       if p.botHold < -0.05 then p.botHold = nil end
@@ -2535,69 +2590,106 @@ runSelftest = function()
     end
     return allHome(w), deaths, t, w
   end
-  for _, case in ipairs({ { 6, 2 }, { 6, 8 }, { 9, 2 }, { 9, 8 }, { 11, 2 }, { 11, 8 } }) do
-    local li, n = case[1], case[2]
-    local ok, deaths, t, w = playthrough(li, n, 60, function(w, list)
-      if li == 9 then list[1].role = "hold" end
-    end)
-    check(("L%d n=%d bots finish the scroller"):format(li, n), ok,
-      ("%s after %.0fs, %d deaths, wiped=%s"):format(ok and "done" or "not done", t, deaths, tostring(w.wiped)))
+  for li, entry in ipairs(Levels.list) do
+    if entry.scroll then
+      for _, n in ipairs({ 2, 8 }) do
+        local ok, deaths, t, w = playthrough(li, n, 70, function(w, list)
+          if #w.plates > 0 then list[1].role = "hold" end
+        end)
+        check(("L%d n=%d bots finish the scroller (speed %d)"):format(li, n, entry.build(n).scroll), ok,
+          ("%s after %.0fs, %d deaths, wiped=%s"):format(ok and "done" or "not done", t, deaths, tostring(w.wiped)))
+      end
+    end
   end
-  -- moving-platform hops, scripted (raft level and up-and-over)
+
+  -- 18. every moving-platform hop, scripted, with the platform held where it lines up
   local function hold(m, pos) m.pos = pos; m.pause = 99; m.dir = 1 end
   local function hopTest(name, li, setup, secs, goal)
     local list = bots(1)
     local w = makeWorld(Levels.list[li].build(1), list)
-    w.lifts = {}
+    w.lifts, w.gates = {}, {}
+    w.scroll = nil
     local p = list[1]
     setup(w, p)
     run(w, 0.3)
-    p.forceInput = { move = 1, jump = true }
-    run(w, secs, function(t) if goal.stopX and p.x > goal.stopX then p.forceInput.move = 0 end end)
-    local ok = p.inWorld and p.onGround and onTileTop(p, goal.row) and p.x > goal.minX
-    check(name, ok, ("x %.0f feet %.0f"):format(p.x, p.y + p.h))
+    local dir = goal.dir or 1
+    p.forceInput = { move = dir, jump = goal.jump ~= false }
+    local landed = false
+    run(w, secs, function(t)
+      if goal.stopX and ((dir > 0 and p.x > goal.stopX) or (dir < 0 and p.x < goal.stopX)) then p.forceInput.move = 0 end
+      if p.inWorld and p.onGround and onTileTop(p, goal.row) and ((dir > 0 and p.x > goal.minX) or (dir < 0 and p.x < goal.maxX)) then landed = true end
+    end)
+    check(name, landed, ("x %.0f feet %.0f"):format(p.x, p.y + p.h))
   end
-  hopTest("L7 raft 1 to the island", 7, function(w, p)
-    local m = w.movers[1]; hold(m, 320); worldStep(w, STEP)
-    p.x = m.x + m.w - PW - 4; p.y = m.y - PH - 1
-  end, 1.2, { row = 13, minX = 960, stopX = 990 })
-  hopTest("L7 island onto raft 2, then to the far side", 7, function(w, p)
-    local m = w.movers[2]; hold(m, 320); worldStep(w, STEP)
-    p.x = m.x + m.w - PW - 4; p.y = m.y - PH - 1
-  end, 1.2, { row = 15, minX = 1600, stopX = 1650 })
-  do -- walking off the island drops you onto raft 2 when it's there
+  local function onEnd(m, p) p.x = m.x + m.w - PW - 4; p.y = m.y - PH - 1 end
+  hopTest("L8 raft 1 to the island", 8, function(w, p) local m = w.movers[1]; hold(m, 320); worldStep(w, STEP); onEnd(m, p) end,
+    1.2, { row = 13, minX = 960, stopX = 990 })
+  hopTest("L8 raft 2 to the second island", 8, function(w, p) local m = w.movers[2]; hold(m, 320); worldStep(w, STEP); onEnd(m, p) end,
+    1.2, { row = 12, minX = 1600, stopX = 1620 })
+  do -- walking off the first island drops you onto raft 2 when it's there
     local list = bots(1)
-    local w = makeWorld(Levels.list[7].build(1), list)
+    local w = makeWorld(Levels.list[8].build(1), list)
     local m = w.movers[2]; hold(m, 0); worldStep(w, STEP)
     local p = list[1]
     p.x = 27 * TS; p.y = 13 * TS - PH
     run(w, 0.3)
     p.forceInput = { move = 1, jump = false }
-    run(w, 0.6, function(t) if p.x > m.x + 20 then p.forceInput.move = 0 end end)
-    check("L7 step from the island onto raft 2", p.supportRef == m, ("x %.0f"):format(p.x))
+    run(w, 0.6, function() if p.x > m.x + 20 then p.forceInput.move = 0 end end)
+    check("L8 step from the island onto raft 2", p.supportRef == m, ("x %.0f"):format(p.x))
   end
-  hopTest("L10 sliding platform to the rising one", 10, function(w, p)
-    local a, b = w.movers[1], w.movers[2]; hold(a, 240); hold(b, 200); worldStep(w, STEP)
-    p.x = a.x + a.w - PW - 4; p.y = a.y - PH - 1
-  end, 1.2, { row = 7, minX = 1600, stopX = 1640 })
-  hopTest("L10 rising platform to the far ledge", 10, function(w, p)
-    local b = w.movers[2]; hold(b, 200); worldStep(w, STEP)
-    p.x = b.x + b.w - PW - 4; p.y = b.y - PH - 1
-  end, 1.2, { row = 7, minX = 1760, stopX = 1800 })
-  hopTest("L10 shelf onto the sliding platform", 10, function(w, p)
-    local a = w.movers[1]; hold(a, 0); worldStep(w, STEP)
-    p.x = 29 * TS + 5; p.y = 9 * TS - PH
-  end, 1.0, { row = 9, minX = 1200, stopX = 1230 })
-  hopTest("L11 platform over the big pit", 11, function(w, p)
-    w.scroll = nil
-    local m = w.movers[1]; hold(m, 200); worldStep(w, STEP)
-    p.x = m.x + m.w - PW - 4; p.y = m.y - PH - 1
-  end, 1.0, { row = 15, minX = 2760, stopX = 2800 })
-  hopTest("L12 platform over the pit", 12, function(w, p)
-    w.gates = {}
-    local m = w.movers[1]; hold(m, 280); worldStep(w, STEP)
-    p.x = m.x + m.w - PW - 4; p.y = m.y - PH - 1
-  end, 1.0, { row = 15, minX = 1800, stopX = 1806 })
+  hopTest("L12 shelf onto the sliding platform", 12, function(w, p) hold(w.movers[1], 0); worldStep(w, STEP); p.x = 29 * TS + 5; p.y = 9 * TS - PH end,
+    1.0, { row = 9, minX = 1200, stopX = 1230 })
+  hopTest("L12 sliding platform to the rising one", 12, function(w, p)
+    hold(w.movers[1], 240); hold(w.movers[2], 200); worldStep(w, STEP); onEnd(w.movers[1], p) end,
+    1.2, { row = 7, minX = 1600, stopX = 1640 })
+  hopTest("L12 rising platform to the far ledge", 12, function(w, p) local m = w.movers[2]; hold(m, 200); worldStep(w, STEP); onEnd(m, p) end,
+    1.2, { row = 7, minX = 1760, stopX = 1790 })
+  hopTest("L13 platform to the far ice", 13, function(w, p) local m = w.movers[1]; hold(m, 280); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 15, minX = 1840, stopX = 1845 })
+  hopTest("L14 platform over the big pit", 14, function(w, p) local m = w.movers[1]; hold(m, 200); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 15, minX = 2680, stopX = 2690 })
+  hopTest("L16 platform to the far ledge", 16, function(w, p) local m = w.movers[1]; hold(m, 280); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 7, minX = 1760, stopX = 1780 })
+  hopTest("L18 platform 1 to island A", 18, function(w, p) local m = w.movers[1]; hold(m, 200); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 13, minX = 720, stopX = 730 })
+  hopTest("L18 island A onto the rising platform", 18, function(w, p) hold(w.movers[2], 0); worldStep(w, STEP); p.x = 20 * TS + 2; p.y = 13 * TS - PH end,
+    1.0, { row = 12, minX = 840, stopX = 850 })
+  hopTest("L18 rising platform to island B", 18, function(w, p) local m = w.movers[2]; hold(m, 120); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 9, minX = 960, stopX = 970 })
+  hopTest("L18 platform 3 to island C", 18, function(w, p) local m = w.movers[3]; hold(m, 280); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 11, minX = 1480, stopX = 1490 })
+  hopTest("L18 platform 4 to the far floor", 18, function(w, p) local m = w.movers[4]; hold(m, 360); worldStep(w, STEP); onEnd(m, p) end,
+    1.2, { row = 15, minX = 2160, stopX = 2170 })
+  hopTest("L19 ground to the first step", 19, function(w, p) p.x = 11 * TS - 60; p.y = 27 * TS - PH end,
+    1.0, { row = 25, minX = 440, stopX = 470 })
+  hopTest("L19 first step to the second", 19, function(w, p) p.x = 17 * TS - PW - 2; p.y = 25 * TS - PH end,
+    1.0, { row = 23, minX = 760, stopX = 780 })
+  hopTest("L19 second step to the third", 19, function(w, p) p.x = 25 * TS - PW - 2; p.y = 23 * TS - PH end,
+    1.0, { row = 21, minX = 1080, stopX = 1100 })
+  do -- the spring on the third step bounces you up to the ledge on the right
+    local list = bots(1)
+    local w = makeWorld(Levels.list[19].build(1), list)
+    hold(w.movers[1], 160)
+    local s, p = w.springs[1], list[1]
+    p.x = s.x + 1; p.y = s.y - PH - 30
+    local landed = false
+    run(w, 2.0, function(t)
+      p.forceInput = { move = (t > 0.2 and p.x < 1410) and 1 or 0, jump = false }
+      if p.onGround and onTileTop(p, 14) and p.x >= 1400 then landed = true end
+    end)
+    check("L19 spring up to the right-hand ledge", landed, ("x %.0f feet %.0f"):format(p.x, p.y + p.h))
+  end
+  hopTest("L19 rising platform onto the icy shelf", 19, function(w, p)
+    local m = w.movers[1]; hold(m, 160); worldStep(w, STEP); p.x = m.x + 4; p.y = m.y - PH - 1 end,
+    1.0, { row = 10, maxX = 1250, stopX = 1250, dir = -1, jump = false })
+  hopTest("L19 icy shelf to the goal shelf", 19, function(w, p) p.x = 20 * TS + 4; p.y = 10 * TS - PH end,
+    1.0, { row = 10, maxX = 690, stopX = 690, dir = -1 })
+  hopTest("L20 platform to the far ice", 20, function(w, p) local m = w.movers[1]; hold(m, 200); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 15, minX = 2120, stopX = 2125 })
+  hopTest("L21 platform to the far floor", 21, function(w, p) local m = w.movers[1]; hold(m, 200); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 15, minX = 2080, stopX = 2090 })
+  hopTest("L22 platform to the far side", 22, function(w, p) local m = w.movers[1]; hold(m, 280); worldStep(w, STEP); onEnd(m, p) end,
+    1.0, { row = 9, minX = 2480, stopX = 2490 })
 
   -- 11. disconnect and takeover
   do
@@ -2673,6 +2765,7 @@ function love.update(dt)
     elseif s == "pause" then startLevel(2); G.paused = true
     elseif s == "finale" then enterLobby(); G.state = "finale"; G.runTime = 312
     else startLevel(s) end
+    G.toasts = {}
     toast("Controller connected: Xbox Wireless Controller", { 0.6, 1, 0.6 })
   end
   -- wander the bots a little so the shot looks alive

@@ -9,7 +9,7 @@ when the game starts.
 | Path | What it is |
 |---|---|
 | `src/main.lua` | The game: players, physics, collisions, levels in play, menus, drawing, and the built-in self-test |
-| `src/levels.lua` | The 12 levels and the lobby. Each level's `build(n)` makes its map for a team of `n` players |
+| `src/levels.lua` | The 22 levels and the lobby. Each level's `build(n)` makes its map for a team of `n` players |
 | `src/util.lua` | Small pure helpers (rectangles, timers, colour cycling, the save format). No LÖVE calls |
 | `src/audio.lua` | Generated sound effects and music |
 | `src/conf.lua` | Window settings and the optional extended controller mode |
@@ -59,8 +59,11 @@ The game has a built-in self-test (`love src --selftest`, at the bottom of
 - spawns 2 to 8 bot players in every level and checks they land safely
 - checks stacking, buttons and gates, crates that need enough pushers, the lift
   that needs everyone, springs, spikes and respawning, keys and doors
-- plays the three scrolling levels start to finish with simple bots, with 2
+- plays the six scrolling levels start to finish with simple bots, with 2
   and 8 players
+- checks every key ledge can be reached from a friend's head, every spring
+  and moving-platform hop, every crate step and lift, and that ice keeps you
+  sliding
 - checks moving-platform hops, saving and loading progress, colour picking,
   controller disconnect and take-over, and the lobby / level select / pause
   menus driven by simulated key presses
@@ -79,6 +82,20 @@ The script uses `xvfb-run` when there is no display, silences audio, fails on
 any failed check, and copies the screenshots to `tests/e2e/screenshots/`.
 `DEBUGBOTS=1 tests/e2e/run.sh` makes the bots print where they died, which
 helps when a scrolling-level run fails.
+
+### Level design rules
+
+- Levels are listed in order of difficulty; each should be a little harder
+  than the one before (faster scrolling and platforms, wider gaps, more spikes
+  and ice, bigger crowds on buttons and crates).
+- Scrolling speed comes from `Levels.scrollSpeed(k)`: 75 px/s for the first
+  scrolling level, 10% faster for each one after. The unit tests check this.
+- A how-to tip (the level's `hint` banner, its signs and the scrolling intro)
+  only goes on the level that introduces a mechanic, listed in that level's
+  `teaches`. The unit tests fail if a mechanic is taught twice, taught late, or
+  if a level without `teaches` shows a tip.
+- Ice is the `~` tile: solid, but with low grip, so players speed up slowly and
+  keep sliding after they let go.
 
 When you add a level, add it to `src/levels.lua`; the unit tests pick it up
 automatically. If it needs teamwork the bots can't do, add a targeted check

@@ -4,12 +4,13 @@
 
 A cute couch co-op platformer for **2 to 8 players** on one Windows PC with
 Xbox controllers. Stack on each other's heads, pile onto buttons, push crates
-together and get the whole team through the door. 12 levels, including three
-that scroll on their own, so nobody gets left behind.
+together and get the whole team through the door. 22 levels that get a little
+harder each time, with ice to slide on and six levels that scroll on their own,
+each one faster than the last.
 
 ![The lobby with 8 players](docs/images/lobby.png)
 
-![Level 7, Raft Ride](docs/images/gameplay.png)
+![Level 8, Raft Ride](docs/images/gameplay.png)
 
 ## Get the game (Windows)
 
@@ -51,9 +52,16 @@ from source (see [DEVELOPMENT.md](DEVELOPMENT.md)).
 
 Too high to reach? Stand on a friend's head. Some buttons, crates and lifts
 need a crowd, and the number needed grows with the size of your team.
-On scrolling levels (6, 9 and 11), keep up with the screen. Fall behind and
-you pop back next to a teammate; if the whole team falls behind, the level
-restarts.
+Each new idea (buttons, crates, springs, lifts, moving platforms, ice and
+scrolling) comes with a short tip the first time it appears, and after that
+you're on your own.
+
+- **Ice** is slippery: once you get going you keep sliding for a moment after
+  you let go, so stop early.
+- **Scrolling levels** (3, 7, 11, 14, 17 and 20) move the screen by themselves,
+  and each one scrolls about 10% faster than the one before. Fall behind and
+  you pop back next to a teammate; if the whole team falls behind, the level
+  restarts.
 
 | | Controller | Keyboard player 1 | Keyboard player 2 |
 |---|---|---|---|

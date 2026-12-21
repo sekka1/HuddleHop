@@ -1,11 +1,11 @@
 name: Release
 
-# Builds and tests the game, then attaches HuddleHop-Windows.zip to a GitHub
-# release. Runs when:
+# Builds and tests the game, then attaches HuddleHop-Windows.zip and
+# HuddleHop-macOS.zip to a GitHub release. Runs when:
 #   - you publish a release on the GitHub website (creating its tag there is fine)
 #   - you push a version tag such as v1.0.0 (a release is created for it)
 #   - you start it by hand from the Actions tab: a dry run that builds and
-#     tests, and keeps the zip as a workflow artifact without releasing it
+#     tests, and keeps the zips as workflow artifacts without releasing them
 on:
   release:
     types: [published]
@@ -49,9 +49,34 @@ jobs:
           path: build/HuddleHop-Windows.zip
           if-no-files-found: error
 
+  build-macos:
+    name: Build macOS app
+    needs: tests
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - name: Build
+        run: scripts/build-macos.sh
+      - name: Check the app opens and passes the self-test
+        run: |
+          mkdir -p "$RUNNER_TEMP/mac-check"
+          ditto -x -k build/HuddleHop-macOS.zip "$RUNNER_TEMP/mac-check"
+          APP="$RUNNER_TEMP/mac-check/Huddle Hop.app"
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/love"
+          perl -e 'alarm 600; exec @ARGV' "$APP/Contents/MacOS/love" --selftest | tee "$RUNNER_TEMP/selftest.log"
+          grep -qE '^SELFTEST: [0-9]+ checks, 0 failures' "$RUNNER_TEMP/selftest.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HuddleHop-macOS
+          path: build/HuddleHop-macOS.zip
+          if-no-files-found: error
+
   publish:
     name: Attach to the release
-    needs: build
+    needs: [build, build-macos]
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
@@ -63,11 +88,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: HuddleHop-Windows
+          pattern: HuddleHop-*
+          merge-multiple: true
       - name: Create the release if it doesn't exist yet
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "Huddle Hop $TAG" --generate-notes
           fi
-      - name: Upload HuddleHop-Windows.zip
-        run: gh release upload "$TAG" HuddleHop-Windows.zip --clobber
+      - name: Upload the Windows and macOS zips
+        run: gh release upload "$TAG" HuddleHop-Windows.zip HuddleHop-macOS.zip --clobber

@@ -5,6 +5,10 @@
 --
 -- Tiles: "." empty, "#" ground, "~" ice (solid and slippery), "^" spikes.
 --
+-- Levels 23 to 27 are puzzles: the hard part is working out what to do, not
+-- the jumping. A crate weighs as much as one buddy on buttons and lifts, and
+-- a red gate (red = true) is open until its button is pressed.
+--
 -- Each level is a little harder than the one before: faster scrolling and
 -- platforms, wider gaps, more spikes and ice, and bigger crowds needed on
 -- buttons and crates. A how-to tip (the hint banner and signs) only appears
@@ -47,6 +51,9 @@ local function halfHold(n) return math.max(1, math.ceil(n / 2)) end
 Levels.SCROLL_BASE = 75
 function Levels.scrollSpeed(k) return math.floor(Levels.SCROLL_BASE * 1.1 ^ (k - 1) + 0.5) end
 local scrollSpeed = Levels.scrollSpeed
+
+-- Levels from here on are puzzle levels (shown with a PUZZLE badge).
+Levels.PUZZLE_FROM = 23
 
 -- The lobby: a small playground so joined players can test their controller.
 function Levels.lobby()
@@ -578,6 +585,117 @@ Levels.list = {
       d.spawn = { x = 1, row = 15 }
       d.key = { x = 67, row = 6 }
       d.door = { x = 77, row = 9 }
+      return d
+    end,
+  },
+  -- 23: the puzzle levels start here. A crate weighs as much as a buddy. -----
+  {
+    name = "Doorstop", theme = 2, teaches = { "weight" },
+    build = function(n)
+      local d = new(50, 18, "Doorstop",
+        "A crate weighs as much as a buddy, so it can hold a button down.", 2)
+      d.crateWeight = true
+      floor(d, 1, 50)
+      d.plates[#d.plates + 1] = { x = 3, row = 15, w = 2, id = "a", need = 1, latch = false }
+      fill(d, 5, 14, 9, 15, "#")            -- shelf above the button, behind the start
+      d.crates[#d.crates + 1] = { x = 6, row = 12, need = 1, minX = 3, maxX = 6 }
+      fill(d, 24, 1, 24, 12, "#")
+      d.gates[#d.gates + 1] = { x = 24, row = 13, h = 3, sources = { "a" }, latch = false }
+      fill(d, 30, 13, 33, 13, "#")          -- key ledge (stack)
+      spikes(d, 38, 39)
+      d.spawn = { x = 11, row = 15 }
+      d.key = { x = 31, row = 12 }
+      d.door = { x = 46, row = 15 }
+      return d
+    end,
+  },
+  -- 24: red gates shut while their button is pressed ----------------------
+  {
+    name = "Red Light", theme = 3, teaches = { "red" },
+    build = function(n)
+      local d = new(58, 18, "Red Light",
+        "Red gates work the other way round: they shut while their button is pressed.", 3)
+      floor(d, 1, 58)
+      d.plates[#d.plates + 1] = { x = 12, row = 15, w = 2, id = "a", need = 1, latch = false }
+      fill(d, 20, 1, 20, 12, "#")
+      d.gates[#d.gates + 1] = { x = 20, row = 13, h = 3, sources = { "a", "b" }, latch = false }
+      fill(d, 25, 14, 27, 14, "#")          -- low ledge with the key
+      fill(d, 33, 1, 33, 12, "#")
+      d.gates[#d.gates + 1] = { x = 33, row = 13, h = 3, sources = { "a" }, red = true }
+      d.plates[#d.plates + 1] = { x = 39, row = 15, w = 2, id = "b", need = 1, latch = false }
+      spikes(d, 46, 47)
+      d.spawn = { x = 2, row = 15 }
+      d.key = { x = 26, row = 13 }
+      d.door = { x = 54, row = 15 }
+      return d
+    end,
+  },
+  -- 25: one crate, two jobs. Use it as a step before it becomes a doorstop.
+  {
+    name = "Step or Stop?", theme = 4,
+    build = function(n)
+      local d = new(54, 18, "Step or Stop?", nil, 4)
+      d.crateWeight = true
+      floor(d, 1, 54)
+      d.crates[#d.crates + 1] = { x = 10, row = 14, need = 1, minX = 3 }
+      fill(d, 16, 11, 19, 11, "#")          -- key ledge, five tiles up: crate + stack
+      fill(d, 30, 16, 32, 17, ".")          -- a dip with a button at the bottom
+      d.plates[#d.plates + 1] = { x = 30, row = 17, w = 3, id = "a", need = 1, latch = false }
+      fill(d, 37, 1, 37, 12, "#")
+      d.gates[#d.gates + 1] = { x = 37, row = 13, h = 3, sources = { "a" }, latch = false }
+      spikes(d, 43, 44)
+      d.spawn = { x = 1, row = 15 }
+      d.key = { x = 17, row = 10 }
+      d.door = { x = 50, row = 15 }
+      return d
+    end,
+  },
+  -- 26: the lift wants one more rider than the team has ----------------------
+  {
+    name = "Extra Passenger", theme = 1,
+    build = function(n)
+      local d = new(52, 18, "Extra Passenger", nil, 1)
+      d.crateWeight = true
+      fill(d, 1, 16, 21, 18, "#")
+      fill(d, 9, 13, 14, 15, "#")           -- high shelf with the crate (stack)
+      d.crates[#d.crates + 1] = { x = 11, row = 11, need = 1, minX = 11 }
+      d.lifts[#d.lifts + 1] = { x = 22, row = 16, w = 4, rise = 7, need = n + 1, stay = true }
+      fill(d, 26, 9, 52, 18, "#")           -- cliff top
+      fill(d, 31, 9, 33, 10, ".")           -- dip with a button
+      d.plates[#d.plates + 1] = { x = 31, row = 10, w = 3, id = "a", need = 1, latch = false }
+      fill(d, 38, 1, 38, 5, "#")
+      d.gates[#d.gates + 1] = { x = 38, row = 6, h = 3, sources = { "a" }, latch = false }
+      fill(d, 42, 6, 44, 6, "#")            -- key ledge (stack)
+      d.spawn = { x = 1, row = 15 }
+      d.key = { x = 43, row = 5 }
+      d.door = { x = 49, row = 8 }
+      return d
+    end,
+  },
+  -- 27: everything at once ------------------------------------------------
+  {
+    name = "Think Tank", theme = 5,
+    build = function(n)
+      local d = new(45, 18, "Think Tank", nil, 5)
+      d.crateWeight = true
+      floor(d, 1, 45)
+      fill(d, 1, 14, 4, 15, "#")            -- shelf with the crate, above the first button
+      d.crates[#d.crates + 1] = { x = 2, row = 12, need = 1, minX = 2 }
+      d.plates[#d.plates + 1] = { x = 5, row = 15, w = 2, id = "a", need = 1, latch = false }
+      fill(d, 20, 1, 20, 12, "#")
+      d.gates[#d.gates + 1] = { x = 20, row = 13, h = 3, sources = { "a", "b" }, latch = false }
+      fill(d, 21, 9, 34, 9, "#")            -- upper floor
+      fill(d, 33, 10, 33, 12, "#")
+      d.gates[#d.gates + 1] = { x = 33, row = 13, h = 3, sources = { "a" }, red = true }
+      pit(d, 35, 38)
+      d.lifts[#d.lifts + 1] = { x = 35, row = 16, w = 4, rise = 7, need = n + 1, stay = true }
+      fill(d, 39, 1, 45, 8, "#")            -- roof over the far button
+      d.plates[#d.plates + 1] = { x = 41, row = 15, w = 2, id = "b", need = 1, latch = false }
+      fill(d, 24, 6, 26, 6, "#")            -- key ledge upstairs (stack)
+      fill(d, 32, 8, 32, 8, "#")            -- a bump: hop it, but the crate can't block the door
+      d.spawn = { x = 8, row = 15 }
+      d.key = { x = 25, row = 5 }
+      d.door = { x = 30, row = 8 }
       return d
     end,
   },

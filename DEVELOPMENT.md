@@ -9,7 +9,7 @@ when the game starts.
 | Path | What it is |
 |---|---|
 | `src/main.lua` | The game: players, physics, collisions, levels in play, menus, drawing, and the built-in self-test |
-| `src/levels.lua` | The 22 levels and the lobby. Each level's `build(n)` makes its map for a team of `n` players |
+| `src/levels.lua` | The 27 levels and the lobby. Each level's `build(n)` makes its map for a team of `n` players |
 | `src/util.lua` | Small pure helpers (rectangles, timers, colour cycling, the save format). No LÖVE calls |
 | `src/audio.lua` | Generated sound effects and music |
 | `src/conf.lua` | Window settings and the optional extended controller mode |
@@ -65,6 +65,11 @@ The game has a built-in self-test (`love src --selftest`, at the bottom of
 - checks every key ledge can be reached from a friend's head, every spring
   and moving-platform hop, every crate step and lift, and that ice keeps you
   sliding
+- solves each puzzle level (23 to 27) step by step with 2 and 8 players, and
+  checks the tempting wrong moves fail: a button holder can't outrun the gate,
+  a stack of two can't reach the key without the crate, the lift won't move
+  without the crate aboard, a crate left on the wrong button keeps the red
+  gate shut, and a closing gate nudges anyone out of its doorway
 - checks moving-platform hops, saving and loading progress, colour picking,
   controller disconnect and take-over, and the lobby / level select / pause
   menus driven by simulated key presses
@@ -97,6 +102,22 @@ helps when a scrolling-level run fails.
   if a level without `teaches` shows a tip.
 - Ice is the `~` tile: solid, but with low grip, so players speed up slowly and
   keep sliding after they let go.
+- Puzzle levels start at `Levels.PUZZLE_FROM` (23). The challenge there is
+  working out what to do, not precise jumping, and they must work for a team
+  of two: every button and crate needs just one buddy (or one crate). The unit
+  tests check this.
+- A crate weighs as much as one buddy: a crate resting on a button or lift
+  counts towards its need, and so does anyone standing on that crate. Crates
+  can't climb onto a button, so a crate only presses one by falling onto it
+  (off a shelf, or into a dip). Levels built around this set `crateWeight`.
+- A gate with `red = true` is open until any of its buttons is pressed.
+- A lift with `stay = true` stays at the top once it gets there. A lift that
+  needs more riders than the team has (`n + 1`) must have a crate in the level
+  and must stay up, or a buddy who falls back down would be stuck.
+- A closing gate nudges players out of its doorway, so standing in it can't
+  hold it open. A crate in the doorway still holds it open.
+- Each button gets a lamp colour, shown on the button's sign and above every
+  gate it works, on levels with more than one button or gate.
 
 When you add a level, add it to `src/levels.lua`; the unit tests pick it up
 automatically. If it needs teamwork the bots can't do, add a targeted check

@@ -30,8 +30,11 @@ local function checkMap(d, label)
 end
 
 describe("level list", function()
-  it("has 22 levels", function()
-    assert.are.equal(22, #Levels.list)
+  it("has 27 levels", function()
+    assert.are.equal(27, #Levels.list)
+  end)
+  it("makes levels 23 to 27 the puzzle levels", function()
+    assert.are.equal(23, Levels.PUZZLE_FROM)
   end)
   it("has unique names that match what each level builds", function()
     local seen = {}
@@ -115,7 +118,8 @@ for li, entry in ipairs(Levels.list) do
         if n >= 2 then
           for _, p in ipairs(d.plates) do assert.is_true(p.need >= 1 and p.need <= n, label .. ": button need " .. p.need) end
           for _, c in ipairs(d.crates) do assert.is_true(c.need >= 1 and c.need <= n, label .. ": crate need " .. c.need) end
-          for _, l in ipairs(d.lifts) do assert.is_true(l.need >= 1 and l.need <= n, label .. ": lift need " .. l.need) end
+          -- a crate weighs as much as a buddy, so a lift may count on the crates too
+          for _, l in ipairs(d.lifts) do assert.is_true(l.need >= 1 and l.need <= n + #d.crates, label .. ": lift need " .. l.need) end
         end
 
         -- moving platforms, lifts and springs stay on the map
@@ -173,6 +177,8 @@ local function mechanicsOf(entry)
   if #d.springs > 0 then m.spring = true end
   if #d.movers > 0 then m.mover = true end
   if d.scroll then m.scroll = true end
+  if d.crateWeight then m.weight = true end
+  for _, g in ipairs(d.gates) do if g.red then m.red = true end end
   for y = 1, d.H do
     for x = 1, d.W do
       if d.g[y][x] == "~" then m.ice = true end
@@ -210,5 +216,38 @@ describe("how-to tips", function()
         assert.is_string(d.hint, "level " .. i .. " teaches but has no hint")
       end
     end
+  end)
+end)
+
+describe("puzzle levels", function()
+  for li = Levels.PUZZLE_FROM, #Levels.list do
+    local entry = Levels.list[li]
+    it(("level %d (%s) can be split up by a team of two"):format(li, entry.name), function()
+      for n = 2, MAX_PLAYERS do
+        local d = entry.build(n)
+        assert.is_nil(d.scroll, "puzzle levels don't scroll")
+        -- one buddy (or one crate) is enough for every button and crate, so
+        -- the puzzle is about who goes where, never about crowd size
+        for _, p in ipairs(d.plates) do assert.are.equal(1, p.need, "button " .. p.id) end
+        for _, c in ipairs(d.crates) do assert.are.equal(1, c.need, "crate") end
+        -- a lift that wants more riders than the team has needs the crate aboard
+        for _, l in ipairs(d.lifts) do
+          if l.need > n then
+            assert.are.equal(n + 1, l.need)
+            assert.is_true(#d.crates >= 1, "lift needs a crate that isn't there")
+            assert.is_true(l.stay, "a crate-powered lift must stay up once it gets there")
+          end
+        end
+      end
+    end)
+  end
+  it("red gates are wired to a button", function()
+    local any = false
+    for _, entry in ipairs(Levels.list) do
+      for _, g in ipairs(entry.build(4).gates) do
+        if g.red then any = true; assert.is_true(#g.sources > 0) end
+      end
+    end
+    assert.is_true(any, "no level uses a red gate")
   end)
 end)

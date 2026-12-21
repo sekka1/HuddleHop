@@ -51,6 +51,9 @@ local CHARACTERS = {
   { id = "sprout", name = "Sprout" },
   { id = "sheep", name = "Puff" },
 }
+-- Each button has a lamp colour, and every gate it works shows the same lamp.
+local WIRE = { { 1, 0.82, 0.2 }, { 0.35, 0.78, 1 }, { 1, 0.5, 0.82 }, { 0.5, 0.92, 0.42 } }
+
 local THEMES = {
   { top = { 0.47, 0.74, 0.98 }, bot = { 0.80, 0.92, 1.00 }, hill = { 0.55, 0.80, 0.60 }, grass = { 0.40, 0.78, 0.36 }, dirt = { 0.58, 0.40, 0.27 } },
   { top = { 0.98, 0.70, 0.50 }, bot = { 1.00, 0.90, 0.72 }, hill = { 0.88, 0.62, 0.50 }, grass = { 0.55, 0.78, 0.30 }, dirt = { 0.62, 0.42, 0.30 } },
@@ -86,6 +89,14 @@ local fonts = {}
 ---------------------------------------------------------------------------
 local overlaps, clamp, approach = U.overlaps, U.clamp, U.approach
 local function setc(c, a) love.graphics.setColor(c[1], c[2], c[3], a or 1) end
+local function drawLamp(x, y, col)
+  love.graphics.setColor(0.12, 0.12, 0.16)
+  love.graphics.circle("fill", x, y, 8)
+  setc(col)
+  love.graphics.circle("fill", x, y, 6)
+  love.graphics.setColor(1, 1, 1, 0.7)
+  love.graphics.circle("fill", x - 2, y - 2, 2)
+end
 local function shade(c, f) return { c[1] * f, c[2] * f, c[3] * f } end
 local function lighten(c, f) return { c[1] + (1 - c[1]) * f, c[2] + (1 - c[2]) * f, c[3] + (1 - c[3]) * f } end
 
@@ -258,11 +269,12 @@ local function makeWorld(def, plist)
       id = d.id, need = d.need, latch = d.latch, active = false, latched = false, count = 0 }
     w.plates[#w.plates + 1] = o
     w.plateById[d.id] = o
+    o.wire = WIRE[(#w.plates - 1) % #WIRE + 1]
   end
   for _, d in ipairs(def.gates) do
     local o = { kind = "gate", x = (d.x - 1) * TS + 5, y0 = (d.row - 1) * TS, w = TS - 10, fullH = d.h * TS,
-      open = 0, sources = d.sources, latch = d.latch, latched = false }
-    o.y = o.y0; o.h = o.fullH
+      open = d.red and 1 or 0, sources = d.sources, latch = d.latch, latched = false, red = d.red }
+    o.y = o.y0; o.h = o.fullH * (1 - o.open)
     w.gates[#w.gates + 1] = o
   end
   for _, d in ipairs(def.crates) do
@@ -273,7 +285,7 @@ local function makeWorld(def, plist)
   for _, d in ipairs(def.lifts) do
     local y0 = (d.row - 1) * TS
     w.lifts[#w.lifts + 1] = { kind = "lift", x = (d.x - 1) * TS, y = y0, w = d.w * TS, h = 20,
-      y0 = y0, y1 = y0 - d.rise * TS, need = d.need, count = 0, dxStep = 0 }
+      y0 = y0, y1 = y0 - d.rise * TS, need = d.need, count = 0, dxStep = 0, stay = d.stay }
   end
   for _, d in ipairs(def.springs) do
     w.springs[#w.springs + 1] = { kind = "spring", x = (d.x - 1) * TS + 4, y = d.row * TS - 16, w = TS - 8, h = 16, squash = 0 }
@@ -413,9 +425,25 @@ local function moveAxis(w, e, d, axis)
   return nil
 end
 
--- Players standing on obj, directly or on top of other riders.
-local function ridersOn(w, obj)
+-- Crates resting on top of obj.
+local function cratesOn(w, obj)
+  local out = {}
+  for _, c in ipairs(w.crates) do
+    if c ~= obj and math.abs((c.y + c.h) - obj.y) < 1.5 and c.x < obj.x + obj.w - 4 and c.x + c.w > obj.x + 4 then
+      out[#out + 1] = c
+    end
+  end
+  return out
+end
+
+-- Players standing on obj, directly or on top of other riders. With
+-- withCrates, crates resting on obj count too (a crate weighs as much as a
+-- buddy), and so does anyone standing on those crates.
+local function ridersOn(w, obj, withCrates)
   local set, n = {}, 0
+  if withCrates then
+    for _, c in ipairs(cratesOn(w, obj)) do set[c] = true; n = n + 1 end
+  end
   local changed = true
   while changed do
     changed = false
@@ -644,10 +672,12 @@ local function worldStep(w, dt)
 
   -- lifts
   for _, L in ipairs(w.lifts) do
-    local cnt, set = ridersOn(w, L)
+    local cnt, set = ridersOn(w, L, true)
     L.count = cnt
+    if L.stay and L.y <= L.y1 + 0.01 then L.parked = true end -- some lifts stay up once they get there
     local dy = 0
-    if cnt >= L.need and L.y > L.y1 then dy = -math.min(LIFT_SPEED * dt, L.y - L.y1)
+    if L.parked then
+    elseif cnt >= L.need and L.y > L.y1 then dy = -math.min(LIFT_SPEED * dt, L.y - L.y1)
     elseif cnt == 0 and L.y < L.y0 then dy = math.min(LIFT_SPEED * dt, L.y0 - L.y) end
     L.moving = dy ~= 0
     if dy ~= 0 then
@@ -695,7 +725,7 @@ local function worldStep(w, dt)
 
   -- pressure plates
   for _, pl in ipairs(w.plates) do
-    local cnt = ridersOn(w, pl)
+    local cnt = ridersOn(w, pl, true)
     pl.count = cnt
     local was = pl.active
     pl.active = pl.latched or cnt >= pl.need
@@ -705,11 +735,14 @@ local function worldStep(w, dt)
 
   -- gates
   for _, gt in ipairs(w.gates) do
-    local want = gt.latched
+    local pressed = false
     for _, id in ipairs(gt.sources) do
       local pl = w.plateById[id]
-      if pl and pl.active then want = true end
+      if pl and pl.active then pressed = true end
     end
+    local want
+    if gt.red then want = not pressed -- red gates shut while their button is pressed
+    else want = gt.latched or pressed end
     if want and gt.latch then gt.latched = true end
     if want then
       gt.open = math.min(1, gt.open + dt * 2.5)
@@ -717,8 +750,17 @@ local function worldStep(w, dt)
       local newOpen = math.max(0, gt.open - dt * 2.5)
       local h = gt.fullH * (1 - newOpen)
       local blocked = false
+      -- a closing gate nudges players out of the doorway, so nobody can hold
+      -- it open by standing in it; crates do hold it open
       for _, p in ipairs(w.players) do
-        if p.inWorld and overlaps(gt.x, gt.y0, gt.w, h, p.x, p.y, p.w, p.h) then blocked = true end
+        if p.inWorld and overlaps(gt.x, gt.y0, gt.w, h, p.x, p.y, p.w, p.h) then
+          local left = (p.x + p.w / 2) < (gt.x + gt.w / 2)
+          local tx = left and (gt.x - p.w) or (gt.x + gt.w)
+          local alt = left and (gt.x + gt.w) or (gt.x - p.w)
+          if isFree(w, p, tx, p.y) then p.x = tx
+          elseif isFree(w, p, alt, p.y) then p.x = alt
+          else blocked = true end
+        end
       end
       for _, c in ipairs(w.crates) do
         if overlaps(gt.x, gt.y0, gt.w, h, c.x, c.y, c.w, c.h) then blocked = true end
@@ -934,7 +976,7 @@ local function enterLevelSelect()
   Audio.play("plate")
 end
 
-local LS_COLS = 6 -- cards per row on the level-select screen
+local LS_COLS = 7 -- cards per row on the level-select screen
 local function moveCursor(dx, dy)
   local nl = #Levels.list
   local c = G.cursor + dx + dy * LS_COLS
@@ -1695,16 +1737,29 @@ local function drawWorldObjects(w)
     rrect("fill", pl.x + pl.w / 2 - tw / 2, pl.y - 74, tw, 28, 8)
     love.graphics.setColor(1, 1, 1)
     love.graphics.printf(label, pl.x + pl.w / 2 - tw / 2, pl.y - 71, tw, "center")
+    if #w.plates > 1 or #w.gates > 1 then drawLamp(pl.x + pl.w / 2 - tw / 2 - 10, pl.y - 60, pl.wire) end
   end
   -- gates
   for _, gt in ipairs(w.gates) do
     if gt.h > 0.5 then
-      love.graphics.setColor(0.35, 0.38, 0.45)
+      if gt.red then love.graphics.setColor(0.55, 0.16, 0.2) else love.graphics.setColor(0.35, 0.38, 0.45) end
       love.graphics.rectangle("fill", gt.x, gt.y, gt.w, gt.h)
-      love.graphics.setColor(0.6, 0.64, 0.72)
+      if gt.red then love.graphics.setColor(0.9, 0.35, 0.38) else love.graphics.setColor(0.6, 0.64, 0.72) end
       for k = 0, 2 do love.graphics.rectangle("fill", gt.x + 4 + k * 10, gt.y, 4, gt.h) end
-      love.graphics.setColor(0.95, 0.75, 0.2)
+      if gt.red then love.graphics.setColor(1, 0.92, 0.92) else love.graphics.setColor(0.95, 0.75, 0.2) end
       for yy = gt.y + gt.h - 12, gt.y, -24 do love.graphics.rectangle("fill", gt.x, yy, gt.w, 4) end
+    end
+    if gt.red then -- a red frame round the doorway, so it reads as red even when open
+      love.graphics.setColor(0.9, 0.25, 0.3, 0.8)
+      love.graphics.setLineWidth(3)
+      love.graphics.rectangle("line", gt.x - 4, gt.y0, gt.w + 8, gt.fullH)
+    end
+    if #w.plates > 1 or #w.gates > 1 then
+      local k = #gt.sources
+      for i, id in ipairs(gt.sources) do
+        local pl = w.plateById[id]
+        if pl then drawLamp(gt.x + gt.w / 2 + (i - (k + 1) / 2) * 18, gt.y0 - 14, pl.wire) end
+      end
     end
   end
   -- lifts
@@ -1978,10 +2033,10 @@ local function drawLevelSelect()
   shadowText("Stick / D-pad to choose · A to play · B back to the lobby   (keyboard: arrows, Enter, Esc)",
     fonts.small, 0, 70, { 0.9, 0.92, 1 }, "center", VW)
   local nl = #Levels.list
-  local cw, ch = 190, 128
+  local cw, ch = 162, 128
   for i = 1, nl do
     local col, row = (i - 1) % LS_COLS, math.floor((i - 1) / LS_COLS)
-    local x, y = 40 + col * 202, 106 + row * 142
+    local x, y = 40 + col * 172, 106 + row * 142
     local locked = i > Save.unlocked
     local done = (i < Save.unlocked) or (i == nl and Save.allclear == 1)
     local sel = (i == G.cursor)
@@ -2001,12 +2056,13 @@ local function drawLevelSelect()
     love.graphics.print(tostring(i), x + 12, y + 6)
     love.graphics.setFont(fonts.small)
     love.graphics.printf(Levels.list[i].name, x + 12, y + ch - 54, cw - 24, "left")
-    if Levels.list[i].scroll then
+    local badge = Levels.list[i].scroll and "SCROLL" or (i >= Levels.PUZZLE_FROM and "PUZZLE" or nil)
+    if badge then
       love.graphics.setColor(0.1, 0.1, 0.2, 0.7)
       rrect("fill", x + cw - 78, y + 10, 68, 22, 7)
       love.graphics.setColor(1, 0.85, 0.4)
       love.graphics.setFont(fonts.tiny)
-      love.graphics.printf("SCROLL", x + cw - 78, y + 13, 68, "center")
+      love.graphics.printf(badge, x + cw - 78, y + 13, 68, "center")
     end
     if locked then
       love.graphics.setColor(0.9, 0.9, 0.95)
@@ -2186,6 +2242,7 @@ end
 -- players and saves screenshots, then quits. Used for development only.
 ---------------------------------------------------------------------------
 runSelftest = function()
+  io.stdout:setvbuf("no")
   math.randomseed(20261220) -- same bot runs every time
   local results, failures = {}, 0
   local function check(name, ok, info)
@@ -2256,7 +2313,8 @@ runSelftest = function()
   -- { level, ledge's first column, ledge row, row the bottom player stands in }
   for _, case in ipairs({ { 1, 27, 13, 15 }, { 2, 26, 13, 15 }, { 4, 23, 9, 11 }, { 6, 28, 4, 6 }, { 8, 42, 10, 12 },
     { 9, 35, 13, 15 }, { 10, 49, 13, 15 }, { 12, 23, 7, 9 }, { 13, 31, 13, 15 }, { 16, 26, 5, 7 }, { 18, 26, 7, 9 },
-    { 19, 22, 8, 10 }, { 22, 66, 7, 9 } }) do
+    { 19, 22, 8, 10 }, { 22, 66, 7, 9 }, { 23, 30, 13, 15 }, { 26, 9, 13, 15 }, { 26, 42, 6, 8 },
+    { 27, 24, 6, 8 } }) do
     local li, col, row, standRow = case[1], case[2], case[3], case[4]
     local list = bots(2)
     local w = makeWorld(Levels.list[li].build(2), list)
@@ -2602,6 +2660,251 @@ runSelftest = function()
     end
   end
 
+  -- 17b. puzzle levels (23 to 27): each one solved step by step with real
+  -- physics for the crates, buttons, gates and lifts, plus the tempting wrong
+  -- moves that must not work. Climbs that need a stack are covered by the
+  -- key-ledge checks above, so here a climber is just placed on top.
+  local function place(p, x, y) p.x, p.y, p.vx, p.vy, p.supportRef, p.onGround = x, y, 0, 0, nil, false end
+  local function stand(p, col, topRow) place(p, (col - 1) * TS + 5, (topRow - 1) * TS - PH) end
+  local function hold(p, pl) place(p, pl.x + pl.w / 2 - PW / 2, pl.y - PH - 1) end
+  local function walk(w, p, dir, secs, stopWhen)
+    p.forceInput.move = dir
+    run(w, secs, function() if stopWhen and stopWhen() then p.forceInput.move = 0 end end)
+    p.forceInput.move = 0
+  end
+  local function grabKey(w, p) place(p, w.key.hx - PW / 2, w.key.hy - PH / 2); run(w, 0.3) end
+  local function botsFinish(w, list, secs)
+    local t = 0
+    local d = w.door
+    while t < secs and not allHome(w) do
+      for _, p in ipairs(list) do
+        bot(w, p, STEP)
+        -- bots only look right, so walk anyone past the open door back to it,
+        -- hopping over whatever is in the way
+        if d.open and p.inWorld and p.x > d.x + 20 then
+          p.forceInput.move = -1
+          p.forceInput.jump = math.abs(p.dxStep or 0) < 0.5 and (math.floor(t * 4) % 2 == 0)
+        end
+      end
+      readAllInputs(w)
+      worldStep(w, STEP)
+      t = t + STEP
+    end
+    if not allHome(w) then
+      for _, p in ipairs(list) do
+        local sr = p.supportRef
+        print(("    P%d home=%s inWorld=%s x=%.0f y=%.0f key=%s door=%s ground=%s sup=%s vy=%.0f mv=%s"):format(p.slot, tostring(p.home), tostring(p.inWorld), p.x, p.y,
+          tostring(w.key and w.key.carrier == p), tostring(w.door.open), tostring(p.onGround),
+          type(sr) == "table" and (sr.kind or ("player" .. tostring(sr.slot)) .. (sr.inWorld and "" or "(gone)")) or tostring(sr), p.vy, tostring(p.forceInput.move)))
+      end
+    end
+    return allHome(w)
+  end
+  local function botRun(w, p, secs)
+    local t = 0
+    while t < secs do
+      bot(w, p, STEP)
+      readAllInputs(w)
+      worldStep(w, STEP)
+      t = t + STEP
+    end
+    p.forceInput.move, p.forceInput.jump = 0, false
+  end
+  local function onPlate(c, pl) return math.abs((c.y + c.h) - pl.y) < 1.5 and c.x < pl.x + pl.w and c.x + c.w > pl.x end
+  local function puzzle(li, n)
+    local list = bots(n)
+    local w = makeWorld(Levels.list[li].build(n), list)
+    run(w, 0.5)
+    return w, list
+  end
+
+  -- L23 Doorstop
+  for _, n in ipairs({ 2, 8 }) do
+    local w, list = puzzle(23, n)
+    local pl, gate, c = w.plates[1], w.gates[1], w.crates[1]
+    -- the wrong way: hold the button, then run for the gate
+    hold(list[1], pl)
+    run(w, 1)
+    check(("L23 n=%d holding the button opens the gate"):format(n), gate.open == 1)
+    botRun(w, list[1], 4)
+    check(("L23 n=%d the holder can't run through before it shuts"):format(n), list[1].x + PW <= gate.x + 1 and gate.open == 0,
+      ("x %.0f gate %.0f open %.2f"):format(list[1].x, gate.x, gate.open))
+    -- the right way: knock the crate off its shelf onto the button
+    stand(list[1], 8, 14)
+    run(w, 0.3)
+    walk(w, list[1], -1, 2)
+    run(w, 1)
+    check(("L23 n=%d crate dropped on the button holds it down"):format(n), onPlate(c, pl) and pl.active and gate.open == 1,
+      ("crate %.0f,%.0f count %d"):format(c.x, c.y, pl.count))
+    grabKey(w, list[n])
+    check(("L23 n=%d everyone gets home"):format(n), botsFinish(w, list, 40))
+  end
+
+  -- a closing gate pushes a player out of its doorway (no holding it open)
+  do
+    local w, list = puzzle(24, 2)
+    local b1 = w.gates[1]
+    hold(list[1], w.plates[1])
+    run(w, 1)
+    place(list[2], b1.x, (b1.y0 + b1.fullH) - PH)
+    run(w, 0.3)
+    walk(w, list[1], -1, 0.6)
+    run(w, 1.5)
+    local p2 = list[2]
+    check("closing gate nudges a player out of the doorway", b1.open == 0 and not overlaps(b1.x, b1.y, b1.w, b1.h, p2.x, p2.y, p2.w, p2.h),
+      ("open %.2f x %.0f"):format(b1.open, p2.x))
+  end
+
+  -- L24 Red Light
+  for _, n in ipairs({ 2, 8 }) do
+    local w, list = puzzle(24, n)
+    local a, b = w.plateById.a, w.plateById.b
+    local blue, red = w.gates[1], w.gates[2]
+    check(("L24 n=%d red gate starts open"):format(n), red.open == 1 and blue.open == 0)
+    hold(list[1], a)
+    run(w, 1)
+    check(("L24 n=%d the button opens blue and shuts red"):format(n), blue.open == 1 and red.open == 0)
+    walk(w, list[2], 1, 3, function() return list[2].x > blue.x + 80 end)
+    grabKey(w, list[2])
+    walk(w, list[2], 1, 2)
+    check(("L24 n=%d red gate stops you while the button is held"):format(n), list[2].x + PW <= red.x + 1, ("x %.0f"):format(list[2].x))
+    walk(w, list[1], -1, 0.6) -- let go of the button
+    run(w, 1)
+    check(("L24 n=%d letting go opens red and shuts blue"):format(n), red.open == 1 and blue.open == 0)
+    walk(w, list[2], 1, 4, function() return list[2].x + PW / 2 > b.x + b.w / 2 end)
+    run(w, 1)
+    check(("L24 n=%d the far button lets the others through"):format(n), b.active and blue.open == 1)
+    for i = 3, n do place(list[i], list[1].x - (i - 1) * 36, list[1].y) end
+    for i = 1, n do
+      if i ~= 2 then walk(w, list[i], 1, 6, function() return list[i].x > red.x + 60 + (n - i) * 34 end) end
+    end
+    check(("L24 n=%d the team walks through both gates"):format(n), list[1].x > red.x + 40)
+    check(("L24 n=%d everyone gets home"):format(n), botsFinish(w, list, 40))
+  end
+
+  -- L25 Step or Stop?
+  for _, n in ipairs({ 2, 8 }) do
+    local w, list = puzzle(25, n)
+    local c, pl, gate = w.crates[1], w.plates[1], w.gates[1]
+    local ledgeTop = 10 -- the ledge's top is the bottom of row 10
+    -- a stack of two on the floor can't reach the key
+    local reached = false
+    stand(list[1], 15, 16); list[1].x = 15 * TS - PW - 4
+    place(list[2], list[1].x, list[1].y - PH - 6)
+    run(w, 0.6)
+    list[2].forceInput = { move = 1, jump = true }
+    run(w, 1.2, function() if list[2].onGround and onTileTop(list[2], ledgeTop) then reached = true end end)
+    list[2].forceInput = { move = 0, jump = false }
+    check(("L25 n=%d a stack of two can't reach the key"):format(n), not reached)
+    -- push the crate up to the ledge and climb it with a stack
+    stand(list[1], 8, 16)
+    run(w, 0.4)
+    walk(w, list[1], 1, 4, function() return c.x >= 13 * TS - 30 end)
+    run(w, 0.3)
+    place(list[1], c.x + 10, c.y - PH - 1)
+    place(list[2], c.x + 10, c.y - 2 * PH - 8)
+    run(w, 0.6)
+    list[2].forceInput = { move = 1, jump = true }
+    reached = false
+    run(w, 1.2, function(t)
+      if t > 0.6 then list[2].forceInput.move = 0 end
+      if list[2].onGround and onTileTop(list[2], ledgeTop) then reached = true end
+    end)
+    list[2].forceInput = { move = 0, jump = false }
+    check(("L25 n=%d a stack on the crate reaches the key"):format(n), reached, ("crate x %.0f feet %.0f"):format(c.x, list[2].y + list[2].h))
+    grabKey(w, list[2])
+    -- then the crate goes into the dip, onto the button
+    stand(list[2], 3, 16)
+    place(list[1], c.x - PW - 2, c.y + c.h - PH)
+    run(w, 0.3)
+    walk(w, list[1], 1, 5)
+    run(w, 1)
+    check(("L25 n=%d crate in the dip holds the button"):format(n), onPlate(c, pl) and pl.active and gate.open == 1,
+      ("crate %.0f,%.0f"):format(c.x, c.y))
+    for i = 3, n do stand(list[i], 18 + i, 16) end
+    check(("L25 n=%d everyone gets home"):format(n), botsFinish(w, list, 40))
+  end
+
+  -- L26 Extra Passenger
+  for _, n in ipairs({ 2, 8 }) do
+    local w, list = puzzle(26, n)
+    local L, c, pl, gate = w.lifts[1], w.crates[1], w.plates[1], w.gates[1]
+    for i, p in ipairs(list) do place(p, L.x + 4 + ((i - 1) % 4) * 34, L.y - PH * (math.floor((i - 1) / 4) + 1) - 4) end
+    run(w, 2)
+    check(("L26 n=%d the whole team alone can't work the lift"):format(n), L.y == L.y0, ("count %d need %d"):format(L.count, L.need))
+    for i, p in ipairs(list) do stand(p, 1 + i, 16) end
+    run(w, 0.5)
+    -- knock the crate off the high shelf and push it onto the lift
+    stand(list[1], 9, 13)
+    run(w, 0.3)
+    walk(w, list[1], 1, 2, function() return c.y > 450 end)
+    run(w, 1)
+    place(list[1], c.x - PW - 2, c.y + c.h - PH)
+    run(w, 0.3)
+    walk(w, list[1], 1, 5)
+    run(w, 0.5)
+    local ok = #cratesOn(w, L) == 1
+    check(("L26 n=%d crate pushed onto the lift"):format(n), ok, ("crate %.0f,%.0f"):format(c.x, c.y))
+    for i, p in ipairs(list) do place(p, L.x + 4, c.y - (PH + 2) * i) end
+    run(w, 6)
+    check(("L26 n=%d the crate counts as a rider and the lift goes up"):format(n), L.parked and math.abs(L.y - L.y1) < 0.5, ("y %.0f count %d"):format(L.y, L.count))
+    -- step off, then push the crate along the top into the dip
+    for i = 2, n do stand(list[i], 34 + i, 9) end
+    place(list[1], c.x - PW - 2, c.y + c.h - PH)
+    run(w, 0.3)
+    walk(w, list[1], 1, 4)
+    run(w, 1)
+    check(("L26 n=%d the lift stays up after everyone gets off"):format(n), math.abs(L.y - L.y1) < 0.5)
+    check(("L26 n=%d crate in the dip holds the button"):format(n), onPlate(c, pl) and pl.active and gate.open == 1,
+      ("crate %.0f,%.0f"):format(c.x, c.y))
+    grabKey(w, list[2])
+    check(("L26 n=%d everyone gets home"):format(n), botsFinish(w, list, 40))
+  end
+
+  -- L27 Think Tank
+  for _, n in ipairs({ 2, 8 }) do
+    local w, list = puzzle(27, n)
+    local a, b = w.plateById.a, w.plateById.b
+    local blue, red, L, c = w.gates[1], w.gates[2], w.lifts[1], w.crates[1]
+    -- the wrong way: knock the crate onto the first button and leave it there
+    do
+      local w2, l2 = puzzle(27, n)
+      local c2 = w2.crates[1]
+      place(l2[1], 5, (14 - 1) * TS - PH)
+      run(w2, 0.3)
+      walk(w2, l2[1], 1, 2, function() return c2.x >= 4 * TS end)
+      run(w2, 1.5)
+      check(("L27 n=%d crate left on the first button keeps the red gate shut"):format(n),
+        onPlate(c2, w2.plateById.a) and w2.gates[2].open == 0, ("crate %.0f,%.0f"):format(c2.x, c2.y))
+    end
+    -- hold the first button so one buddy gets through blue
+    hold(list[1], a)
+    for i = 2, n do stand(list[i], 17 - i, 16) end
+    run(w, 1)
+    walk(w, list[2], 1, 4, function() return list[2].x > blue.x + 80 end)
+    check(("L27 n=%d red stays shut while the first button is held"):format(n), red.open == 0 and list[2].x + PW <= red.x + 1)
+    -- let go: red opens, so the buddy can reach the far button, which keeps blue open
+    walk(w, list[1], 1, 0.5)
+    run(w, 1)
+    walk(w, list[2], 1, 6, function() return list[2].x + PW / 2 > b.x + b.w / 2 end)
+    run(w, 1)
+    check(("L27 n=%d the far button keeps blue open with red open too"):format(n), b.active and blue.open == 1 and red.open == 1)
+    -- (a bigger team follows the first buddy through and waits past the lift)
+    for i = 3, n do place(list[i], (42 + (i % 3)) * TS + 5, 15 * TS - PH - math.floor((i - 3) / 3) * (PH + 2)) end
+    run(w, 0.5)
+    -- bring the crate down, across both gates and onto the lift
+    place(list[1], 5, (14 - 1) * TS - PH)
+    run(w, 0.3)
+    walk(w, list[1], 1, 14, function() return c.x >= L.x + 10 end)
+    run(w, 0.5)
+    check(("L27 n=%d crate pushed through both gates onto the lift"):format(n), #cratesOn(w, L) == 1, ("crate %.0f,%.0f"):format(c.x, c.y))
+    for i, p in ipairs(list) do place(p, L.x + L.w - PW - 4, L.y - (PH + 2) * i) end
+    run(w, 6)
+    check(("L27 n=%d everyone plus the crate takes the lift up"):format(n), L.parked, ("y %.0f count %d"):format(L.y, L.count))
+    grabKey(w, list[1])
+    check(("L27 n=%d everyone gets home"):format(n), botsFinish(w, list, 40))
+  end
+
   -- 18. every moving-platform hop, scripted, with the platform held where it lines up
   local function hold(m, pos) m.pos = pos; m.pause = 99; m.dir = 1 end
   local function hopTest(name, li, setup, secs, goal)
@@ -2766,7 +3069,7 @@ function love.update(dt)
     elseif s == "finale" then enterLobby(); G.state = "finale"; G.runTime = 312
     else startLevel(s) end
     G.toasts = {}
-    toast("Controller connected: Xbox Wireless Controller", { 0.6, 1, 0.6 })
+    if s ~= "levels" then toast("Controller connected: Xbox Wireless Controller", { 0.6, 1, 0.6 }) end
   end
   -- wander the bots a little so the shot looks alive
   if G.world and not G.paused then

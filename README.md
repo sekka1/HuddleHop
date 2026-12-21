@@ -4,9 +4,10 @@
 
 A cute couch co-op platformer for **2 to 8 players** on one Windows PC or Mac
 with Xbox controllers. Stack on each other's heads, pile onto buttons, push crates
-together and get the whole team through the door. 22 levels that get a little
-harder each time, with ice to slide on and six levels that scroll on their own,
-each one faster than the last.
+together and get the whole team through the door. 27 levels that get a little
+harder each time, with ice to slide on, six levels that scroll on their own
+(each one faster than the last), and five puzzle levels at the end where the
+hard part is working out what to do.
 
 ![The lobby with 8 players](docs/images/lobby.png)
 
@@ -69,9 +70,9 @@ source (see [DEVELOPMENT.md](DEVELOPMENT.md)).
 
 Too high to reach? Stand on a friend's head. Some buttons, crates and lifts
 need a crowd, and the number needed grows with the size of your team.
-Each new idea (buttons, crates, springs, lifts, moving platforms, ice and
-scrolling) comes with a short tip the first time it appears, and after that
-you're on your own.
+Each new idea (buttons, crates, springs, lifts, moving platforms, ice,
+scrolling, heavy crates and red gates) comes with a short tip the first time
+it appears, and after that you're on your own.
 
 - **Ice** is slippery: once you get going you keep sliding for a moment after
   you let go, so stop early.
@@ -79,6 +80,11 @@ you're on your own.
   and each one scrolls about 10% faster than the one before. Fall behind and
   you pop back next to a teammate; if the whole team falls behind, the level
   restarts.
+- **Puzzle levels** (23 to 27) need thinking and teamwork rather than tricky
+  jumps. A crate weighs as much as one buddy, so it can hold a button down or
+  ride a lift as an extra passenger. Red gates work the other way round: they
+  shut while their button is pressed. Matching coloured lamps show which
+  button works which gate. If you get stuck, restart from the pause menu.
 
 | | Controller | Keyboard player 1 | Keyboard player 2 |
 |---|---|---|---|

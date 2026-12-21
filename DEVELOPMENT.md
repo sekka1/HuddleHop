@@ -16,9 +16,10 @@ when the game starts.
 | `tests/unit/` | Unit tests (busted, plain Lua) |
 | `tests/e2e/run.sh` | End-to-end test that runs the real game headless |
 | `scripts/build.sh` | Builds `HuddleHop.love` and the Windows zip |
+| `scripts/build-macos.sh` | Builds the Mac app zip (run on a Mac) |
 | `packaging/windows/README.txt` | The readme that ships inside the Windows zip |
 | `.github/workflows/tests.yml` | CI: runs both test suites on every push and pull request |
-| `.github/workflows/release.yml` | Release: tests, builds and attaches the Windows zip to a GitHub release |
+| `.github/workflows/release.yml` | Release: tests, builds and attaches the Windows and Mac zips to a GitHub release |
 
 ## Run the game
 
@@ -128,22 +129,43 @@ This makes:
 The script downloads the official LÖVE 11.5 Windows runtime once into
 `build/cache/` and checks it against a pinned SHA-256. It needs `bash`, `zip`,
 `unzip`, `curl` and `sha256sum` (on Windows, use WSL or Git Bash).
+### Mac app
+
+```sh
+scripts/build-macos.sh   # on a Mac
+```
+
+This makes `build/HuddleHop-macOS.zip` holding `Huddle Hop.app`. It takes the
+official LÖVE 11.5 macOS app (universal: Intel and Apple Silicon, checked
+against a pinned SHA-256), puts `HuddleHop.love` in its `Contents/Resources`,
+renames it and sets its bundle id (`io.github.sekka1.huddlehop`), signs it ad
+hoc with `codesign --sign -` and zips it with `ditto`. It needs the macOS
+tools `plutil`, `codesign` and `ditto`, so it doesn't run on Linux.
+
+The app isn't signed with an Apple Developer ID or notarized, so players
+have to allow it once in System Settings (see the README). Removing that
+step needs a paid Apple Developer account: sign with a Developer ID
+certificate and notarize with `xcrun notarytool`, with the certificate and
+credentials stored as repository secrets.
+
 The `build/` folder is ignored by git. To share a build, make a release
 (below) rather than committing the zip.
 
 ## Releases
 
 `.github/workflows/release.yml` runs the unit and end-to-end tests, builds
-the Windows zip and attaches it to the release as `HuddleHop-Windows.zip`.
-If any test fails, nothing is attached. Start it either way:
+the Windows zip on Linux and the Mac app on a macOS runner, runs the game's
+self-test inside the built Mac app, and attaches both to the release as
+`HuddleHop-Windows.zip` and `HuddleHop-macOS.zip`. If any test or build
+fails, nothing is attached. Start it either way:
 
 - **On the website:** Releases > *Draft a new release* > *Choose a tag*, type a
   new tag such as `v1.0.0` > *Create new tag on publish* > *Publish release*.
-  The zip appears on the release a few minutes later. (A saved draft doesn't
+  The zips appear on the release a few minutes later. (A saved draft doesn't
   start it; publishing does.)
 - **From the command line:** push a tag that starts with `v`. The workflow
   creates the release, with notes generated from the commits, and attaches
-  the zip.
+  the zips.
 
   ```sh
   git tag v1.0.0
@@ -152,10 +174,10 @@ If any test fails, nothing is attached. Start it either way:
 
 To check a build without releasing anything, open the Actions tab, pick
 *Release*, and click *Run workflow*. That runs the tests and the build and
-keeps the zip as a downloadable artifact of the run.
+keeps both zips as downloadable artifacts of the run.
 
-The README's download link always points at the newest release's
-`HuddleHop-Windows.zip`.
+The README's download links always point at the newest release's zips.
+Releases made before the Mac build was added only have the Windows zip.
 
 ## Controller notes
 

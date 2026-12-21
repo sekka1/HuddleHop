@@ -2,8 +2,8 @@
 
 [![Tests](https://github.com/sekka1/HuddleHop/actions/workflows/tests.yml/badge.svg)](https://github.com/sekka1/HuddleHop/actions/workflows/tests.yml)
 
-A cute couch co-op platformer for **2 to 8 players** on one Windows PC with
-Xbox controllers. Stack on each other's heads, pile onto buttons, push crates
+A cute couch co-op platformer for **2 to 8 players** on one Windows PC or Mac
+with Xbox controllers. Stack on each other's heads, pile onto buttons, push crates
 together and get the whole team through the door. 22 levels that get a little
 harder each time, with ice to slide on and six levels that scroll on their own,
 each one faster than the last.
@@ -23,8 +23,25 @@ each one faster than the last.
 3. If Windows SmartScreen warns you, click **More info**, then **Run anyway**.
    The game isn't code-signed, so Windows doesn't recognise it yet.
 
-On macOS or Linux, install [LÖVE 11.5](https://love2d.org) and run the game
-from source (see [DEVELOPMENT.md](DEVELOPMENT.md)).
+## Get the game (Mac)
+
+1. Download [HuddleHop-macOS.zip](https://github.com/sekka1/HuddleHop/releases/latest/download/HuddleHop-macOS.zip)
+   from the latest release. It runs on Intel and Apple Silicon Macs.
+2. Open the zip and drag **Huddle Hop** into your Applications folder.
+3. The first time, macOS blocks it because the app isn't from an identified
+   developer (it isn't signed with an Apple Developer ID or notarized):
+   - Double-click **Huddle Hop** and click **Done** on the warning.
+   - Open **System Settings > Privacy & Security**, scroll down to the note
+     that "Huddle Hop" was blocked, click **Open Anyway**, and confirm with
+     your password or Touch ID.
+   - On macOS 14 Sonoma or older you can instead Control-click the app, choose
+     **Open**, then click **Open** again.
+
+   After that it opens normally. Pair Xbox controllers in **System Settings >
+   Bluetooth**.
+
+On Linux, install [LÖVE 11.5](https://love2d.org) and run the game from
+source (see [DEVELOPMENT.md](DEVELOPMENT.md)).
 
 ## Controllers
 
@@ -82,7 +99,8 @@ level select (keyboard: Enter, R, N, Backspace). **F11** toggles fullscreen.
 
 The game remembers which levels you've unlocked, the level you were on, and
 each player number's buddy and colour. Levels unlock as you clear them.
-On Windows the save is in `%APPDATA%\huddle_hop\progress.txt`; delete that file
+On Windows the save is in `%APPDATA%\huddle_hop\progress.txt`, and on a Mac
+in `~/Library/Application Support/huddle_hop/progress.txt`; delete that file
 to start over.
 
 ## Credits
